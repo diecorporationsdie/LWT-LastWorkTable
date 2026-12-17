@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Карта кода — визуальная проверка</title>
+    <!--
+      Настоящие стили плагина: карта и нумерация должны выглядеть так же, как
+      в IDE. `publicDir` указывает на каталог плагинов, поэтому путь
+      `/editor/...` — плагины оказываются в корне сборки.
+    -->
+    <link rel="stylesheet" href="/editor/style.css" />
+    <link rel="stylesheet" href="/syntax/style.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #1e1e1e;
+        color: #d4d4d4;
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 13px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 12px;
+      }
+      #host {
+        border: 1px solid #2b2b2b;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .demo-body {
+        max-height: 240px;
+        overflow: auto;
+        margin-top: 16px;
+        padding: 12px;
+        border: 1px solid #2b2b2b;
+        border-radius: 4px;
+        white-space: pre;
+        color: #8a8a8a;
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Карта кода: полоса слева от нумерации</h1>
+    <div id="host"></div>
+    <div id="map"></div>
+    <script type="module" src="./code-map-demo.ts"></script>
+  </body>
+</html>

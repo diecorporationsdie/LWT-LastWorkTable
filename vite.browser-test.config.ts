@@ -45,6 +45,9 @@ export default defineConfig({
       input: {
         main: 'tests/browser/index.html',
         plugins: 'tests/browser/plugins.html',
+        // Визуальная страница карты кода: рядом с кодом её нужно увидеть
+        // глазами, а скриншот отчёта проверок этого не показывает.
+        codeMap: 'tests/browser/code-map-demo.html',
       },
     },
   },

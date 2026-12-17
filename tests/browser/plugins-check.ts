@@ -396,6 +396,16 @@ async function mountEditorWithFile(): Promise<{
   visible: boolean;
   width: number;
   height: number;
+  mapPresent: boolean;
+  mapVisible: boolean;
+  mapWidth: number;
+  mapSameWidthAsGutter: boolean;
+  mapLeftOfGutter: boolean;
+  mapPainted: boolean;
+  mapViewportPresent: boolean;
+  mapViewportHeight: string;
+  /** Текущая прокрутка поля ввода: по ней видно, двигает ли карта редактор. */
+  scrollTop: number;
 }> {
   // Настоящая раскладка: регионы и слоты с теми же классами, что в IDE.
   // `#results` не трогаем: в нём отчёт, и его потеря оставляла пустую
@@ -416,8 +426,14 @@ async function mountEditorWithFile(): Promise<{
   shell.appendChild(main);
   document.body.appendChild(shell);
 
+  // Файл подлиннее: карте нужна прокрутка, иначе не проверить ползунок и
+  // клик по карте.
+  const longSource = ['fn main() {', '    let x = 1;'];
+  for (let i = 2; i < 80; i++) longSource.push(`    let v${i} = ${i};`);
+  longSource.push('}', '');
+
   const files = new Map<string, string>([
-    ['C:\\proj\\main.rs', 'fn main() {\n    let x = 1;\n}\n'],
+    ['C:\\proj\\main.rs', longSource.join('\n')],
   ]);
 
   const fs = {
@@ -503,6 +519,7 @@ async function mountEditorWithFile(): Promise<{
 
   const textarea = main.querySelector('textarea');
   const highlight = main.querySelector('.aroma-highlight');
+  const editorRoot = main.querySelector('.aroma-editor');
   const rect = textarea?.getBoundingClientRect();
 
   // Вычисленный цвет токена: если CSS плагина syntax не подключён, он
@@ -510,6 +527,15 @@ async function mountEditorWithFile(): Promise<{
   const keyword = highlight?.querySelector('.tok-keyword');
   const tokenColor = keyword ? getComputedStyle(keyword).color : '';
   const fgColor = highlight ? getComputedStyle(highlight).color : '';
+
+  // Карта кода: полоса слева от нумерации.
+  const map = editorRoot?.querySelector<HTMLElement>('.aroma-map') ?? null;
+  const gutter = editorRoot?.querySelector<HTMLElement>('.aroma-gutter') ?? null;
+  const mapCanvas = map?.querySelector<HTMLCanvasElement>('.aroma-map-canvas') ?? null;
+  const mapViewport = map?.querySelector<HTMLElement>('.aroma-map-viewport') ?? null;
+
+  const mapRect = map?.getBoundingClientRect();
+  const gutterRect = gutter?.getBoundingClientRect();
 
   return {
     tabs,
@@ -521,6 +547,20 @@ async function mountEditorWithFile(): Promise<{
     visible: Boolean(rect && rect.width > 0 && rect.height > 0),
     width: rect?.width ?? 0,
     height: rect?.height ?? 0,
+    // Карта кода.
+    mapPresent: Boolean(map),
+    mapVisible: Boolean(mapRect && mapRect.width > 0 && mapRect.height > 0),
+    mapWidth: mapRect?.width ?? 0,
+    mapSameWidthAsGutter: Boolean(
+      mapRect && gutterRect && Math.abs(mapRect.width - gutterRect.width) < 1,
+    ),
+    // Карта стоит ЛЕВЕЕ нумерации: по этому признаку её и просили.
+    mapLeftOfGutter: Boolean(mapRect && gutterRect && mapRect.right <= gutterRect.left + 1),
+    mapPainted: Boolean(mapCanvas && mapCanvas.width > 0 && mapCanvas.height > 0),
+    // Ползунок окна: появляется после первой синхронизации прокрутки.
+    mapViewportPresent: Boolean(mapViewport),
+    mapViewportHeight: mapViewport?.style.height ?? '',
+    scrollTop: textarea?.scrollTop ?? 0,
   };
 }
 
@@ -1167,6 +1207,56 @@ async function run(): Promise<void> {
       'редактор: textarea видна',
       doc.visible,
       doc.visible ? `${doc.width}×${doc.height}` : 'нулевой размер',
+    );
+
+    // --- Мини-карта файла: полоса слева от нумерации ---
+    record('карта: полоса есть', doc.mapPresent);
+    record('карта: полоса видима', doc.mapVisible);
+    record(
+      'карта: ширина как у нумерации',
+      doc.mapSameWidthAsGutter,
+      `${Math.round(doc.mapWidth)}px`,
+    );
+    record('карта: стоит левее нумерации', doc.mapLeftOfGutter);
+    record('карта: отрисована на полотне', doc.mapPainted);
+    record('карта: ползунок окна есть', doc.mapViewportPresent);
+    record(
+      'карта: ползунок получил высоту',
+      doc.mapViewportHeight !== '',
+      doc.mapViewportHeight || 'пусто',
+    );
+
+    // Клик по карте обязан прокручивать редактор. Это главное свойство:
+    // без него карта — украшение.
+    //
+    // Прокрутку сбрасываем в начало: после открытия файла каретка в конце,
+    // и редактор уже прокручен до низа — клик вниз ничего бы не изменил, и
+    // проверка прошла бы впустую.
+    const editorTextarea = document.querySelector<HTMLTextAreaElement>('.aroma-input');
+    if (editorTextarea) editorTextarea.scrollTop = 0;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const scrollBefore = editorTextarea?.scrollTop ?? 0;
+    const mapEl = document.querySelector<HTMLElement>('.aroma-map');
+    const mapRect = mapEl?.getBoundingClientRect();
+    if (mapEl && mapRect) {
+      // Кликаем по нижней части полосы: редактор должен уехать вниз.
+      mapEl.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          clientX: mapRect.left + mapRect.width / 2,
+          clientY: mapRect.top + mapRect.height * 0.9,
+        }),
+      );
+      // Дать отработать прокрутке и событию `scroll`.
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    const scrollAfter = editorTextarea?.scrollTop ?? 0;
+    record(
+      'карта: клик прокручивает редактор',
+      scrollAfter > scrollBefore,
+      `прокрутка ${Math.round(scrollBefore)} → ${Math.round(scrollAfter)}`,
     );
   } catch (error) {
     record('редактор: вкладка создана', false, String(error));

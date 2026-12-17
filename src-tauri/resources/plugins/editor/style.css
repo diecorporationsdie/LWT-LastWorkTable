@@ -156,6 +156,70 @@
   overflow: hidden;
 }
 
+/*
+ * Карта кода: весь файл в высоту окна, слева от нумерации строк.
+ *
+ * Ширина — как у нумерации (52px), чтобы полосы читались как одна колонка
+ * навигации. По высоте карта не прокручивается: она сама и есть весь файл.
+ */
+.aroma-map {
+  position: relative;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ide-sidebar-bg);
+  border-right: 1px solid var(--ide-border);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  box-sizing: border-box;
+}
+
+.aroma-map.dragging {
+  cursor: grabbing;
+}
+
+/*
+ * Полотно карты — на всю высоту родителя.
+ *
+ * `display: block` убирает присущий `canvas` отступ снизу, из-за которого
+ * появлялась полоса прокрутки и рисунок уезжал на 4 пикселя.
+ */
+.aroma-map-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/*
+ * Ползунок окна.
+ *
+ * Не перехватывает события: клик и перетаскивание ловит родитель, иначе
+ * попытка схватить ползунок за краем промахивалась бы.
+ *
+ * `z-index` обязателен: полотно — тоже позиционированный ребёнок, и без
+ * явного порядка ползунок оказывался под ним и был не виден.
+ */
+.aroma-map-viewport {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.14);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+  box-sizing: border-box;
+  /* Плавность только на «не тяну»: при перетаскивании плавность отставала бы. */
+  transition: top 40ms linear, height 40ms linear;
+}
+
+.aroma-map.dragging .aroma-map-viewport {
+  transition: none;
+  background: rgba(255, 255, 255, 0.16);
+}
+
 .aroma-gutter {
   flex: 0 0 auto;
   width: 52px;

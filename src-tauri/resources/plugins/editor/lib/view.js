@@ -8,9 +8,11 @@
  *
  * Цена решения — всё, что браузер не умеет поверх `textarea`, приходится
  * делать самим: подсветку (слой под текстом), позиционирование попапа
- * (зеркало измерения) и подчёркивание диагностик (третий слой).
+ * (зеркало измерения), подчёркивание диагностик (третий слой) и мини-карту
+ * файла (`code-map.js`).
  */
 
+import { CodeMap } from './code-map.js';
 import { CompletionPopup, replaceRange } from './completion.js';
 import { TextMeasurer } from './measure.js';
 
@@ -86,6 +88,8 @@ export class EditorView {
   #onKeyDown = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   #completionTimer = null;
+  /** @type {CodeMap} */
+  #map;
 
   /**
    * @param {object} options
@@ -102,6 +106,9 @@ export class EditorView {
     this.#onCursor = options.onCursor;
     this.#measurer = new TextMeasurer();
     this.#popup = new CompletionPopup();
+    // Карта прокручивает редактор: она не знает про `textarea`, поэтому
+    // прокидываем ей колбэк, а не сам элемент.
+    this.#map = new CodeMap({ onSeek: (fraction) => this.#scrollToFraction(fraction) });
     this.#root = this.#build();
     this.#gutter = qs(this.#root, '.aroma-gutter');
     this.#highlight = qs(this.#root, '.aroma-highlight');
@@ -193,6 +200,7 @@ export class EditorView {
     if (this.#completionTimer) clearTimeout(this.#completionTimer);
     this.#popup.dispose();
     this.#measurer.dispose();
+    this.#map.dispose();
     this.#root.remove();
   }
 
@@ -227,7 +235,10 @@ export class EditorView {
     input.setAttribute('aria-label', 'Редактор кода');
 
     scroller.append(highlight, diagnostics, input);
-    root.append(gutter, scroller);
+    // Порядок важен: карта левее нумерации, как в VS Code. Обе — узкие
+    // колонки фиксированной ширины, поэтому они идут до растягиваемого
+    // `scroller`.
+    root.append(this.#map.element, gutter, scroller);
     return root;
   }
 
@@ -437,6 +448,44 @@ export class EditorView {
     this.#diagnosticsLayer.scrollLeft = this.#input.scrollLeft;
     // Попап привязан к координатам текста: при прокрутке он уехал бы.
     if (this.#popup.visible) this.#popup.hide();
+    this.#syncMapViewport();
+  }
+
+  /**
+   * Передать карте, где сейчас окно.
+   *
+   * Две доли: положение прокрутки и её размер. Вторая нужна, чтобы ползунок
+   * на карте был во столько же раз короче полосы, во сколько окно короче
+   * файла — иначе он выглядел бы одинаково в файле на 20 и на 2000 строк.
+   */
+  #syncMapViewport() {
+    const total = this.#input.scrollHeight;
+    const view = this.#input.clientHeight;
+    if (total <= 0) {
+      this.#map.setViewport(0, 1);
+      return;
+    }
+    const max = Math.max(1, total - view);
+    this.#map.setViewport(this.#input.scrollTop / max, Math.min(1, view / total));
+  }
+
+  /**
+   * Прокрутить так, чтобы доля файла оказалась в центре окна.
+   *
+   * Вызывается картой при клике и перетаскивании ползунка.
+   *
+   * @param {number} fraction 0…1
+   */
+  #scrollToFraction(fraction) {
+    const total = this.#input.scrollHeight;
+    const view = this.#input.clientHeight;
+    const max = Math.max(0, total - view);
+    // Центр окна на доле `fraction`: сам `scrollTop` — это его верх, поэтому
+    // вычитаем половину видимой части.
+    const target = fraction * total - view / 2;
+    this.#input.scrollTop = Math.min(max, Math.max(0, target));
+    this.#syncScroll();
+    this.focus();
   }
 
   /**
@@ -467,6 +516,10 @@ export class EditorView {
       );
     }
     this.#highlight.innerHTML = parts.join('');
+
+    // Карта показывает весь файл, а не только подсвеченный предел: в длинном
+    // файле она обязана отражать и то, что в редакторе не подсвечено.
+    this.#map.setContent(value, this.#syntaxDoc);
 
     this.#renderGutter(lines.length);
     this.#syncScroll();
