@@ -47,8 +47,10 @@ export class EventBus extends DisposableBase {
         () => {
           const result = listener(payload);
           // Асинхронный подписчик не должен превращаться в unhandled rejection.
-          if (result instanceof Promise) {
-            void result.catch((e: unknown) => {
+          // Проверяем thenable, а не `instanceof Promise`: подписчик может
+          // вернуть промис из другого realm (iframe, тесты) или свой thenable.
+          if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+            void Promise.resolve(result).catch((e: unknown) => {
               console.error(`[event:${event}] async listener failed`, e);
             });
           }

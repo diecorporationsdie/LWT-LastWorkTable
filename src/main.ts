@@ -236,6 +236,9 @@ async function bootstrap(root: HTMLElement): Promise<void> {
           )
             ? (p.level as 'info')
             : 'info';
+          // Один канал: запись попадает в LogService, а подписчики (history)
+          // получают её через `core.log` → `onDidLog`. Отдельный emit в
+          // JS-шину здесь дал бы дубль в ленте у подписчиков обоих источников.
           core.log.record(level, p.target, p.message);
         },
       );

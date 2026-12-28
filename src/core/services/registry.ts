@@ -9,7 +9,11 @@ export class ServiceRegistry extends DisposableBase {
       throw new Error(`Service already registered: ${name}`);
     }
     this.services.set(name, instance);
-    return toDisposable(() => this.services.delete(name));
+    // Владелец снимает только свою запись: старый dispose после повторной
+    // регистрации не должен удалять новый экземпляр сервиса.
+    return toDisposable(() => {
+      if (this.services.get(name) === instance) this.services.delete(name);
+    });
   }
 
   get<T = unknown>(name: string): T | undefined {

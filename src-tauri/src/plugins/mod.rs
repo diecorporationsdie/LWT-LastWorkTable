@@ -40,6 +40,13 @@ use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
+/// Пауза-накопитель горячей перезагрузки плагинов.
+///
+/// Редактор записывает файл несколькими вызовами; перезагружать плагин на
+/// каждом — означает ловить полузаписанный `index.js`. Поэтому события копятся
+/// не дольше этого окна, а затем отдаются одним `plugins:changed`.
+const HOT_RELOAD_DEBOUNCE: Duration = Duration::from_millis(300);
+
 /// Манифест больше этого — точно не манифест.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// Файл плагина больше этого не читаем.
@@ -625,7 +632,7 @@ pub fn start_hot_reload<R: Runtime>(app: AppHandle<R>) {
             let mut first_event: Option<Instant> = None;
 
             loop {
-                match rx.recv_timeout(Duration::from_millis(150)) {
+                match rx.recv_timeout(Duration::from_millis(50)) {
                     Ok(Ok(event)) => {
                         for path in event.paths {
                             if let Some(id) = plugin_id_of(&all, &path) {
@@ -636,24 +643,54 @@ pub fn start_hot_reload<R: Runtime>(app: AppHandle<R>) {
                             first_event = Some(Instant::now());
                         }
                         // Debounce: редактор сохраняет файл несколькими записями.
-                        let waited = first_event.map(|t| t.elapsed()).unwrap_or_default();
-                        if !pending.is_empty() && waited.as_millis() >= 300 {
-                            flush_changes(&app, &mut pending);
-                            first_event = None;
-                        }
+                        maybe_flush(&app, &mut pending, &mut first_event);
                     }
                     Ok(Err(_)) => {}
                     Err(RecvTimeoutError::Timeout) => {
-                        if !pending.is_empty() {
-                            flush_changes(&app, &mut pending);
-                            first_event = None;
-                        }
+                        // Раньше здесь сбрасывалось всё, что накопилось, уже
+                        // после 150 мс тишины — окно перезагрузки было вдвое
+                        // короче задокументированного. Теперь тик только
+                        // проверяет окно, а не форсирует сброс.
+                        maybe_flush(&app, &mut pending, &mut first_event);
                     }
-                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        // Наблюдатель пропал (например, каталог удалили) —
+                        // отдаём накопленное, а не теряем последнюю правку.
+                        flush_changes(&app, &mut pending);
+                        break;
+                    }
                 }
             }
         })
         .ok();
+}
+
+/// Сбросить накопленные id, если окно `HOT_RELOAD_DEBOUNCE` истекло.
+///
+/// Вынесено отдельно, чтобы юнит-тест проверял именно правило ожидания:
+/// первый файл нельзя перезагружать раньше окна, а «хвост» событий того же
+/// сохранения должен попасть в тот же сброс.
+fn maybe_flush<R: Runtime>(
+    app: &AppHandle<R>,
+    pending: &mut HashSet<String>,
+    first_event: &mut Option<Instant>,
+) {
+    let Some(started) = *first_event else {
+        return;
+    };
+    if pending.is_empty() {
+        *first_event = None;
+        return;
+    }
+    if hot_reload_due(started.elapsed()) {
+        flush_changes(app, pending);
+        *first_event = None;
+    }
+}
+
+/// Истекло ли окно склейки событий сохранения.
+fn hot_reload_due(elapsed: Duration) -> bool {
+    elapsed >= HOT_RELOAD_DEBOUNCE
 }
 
 fn flush_changes<R: Runtime>(app: &AppHandle<R>, pending: &mut HashSet<String>) {
@@ -731,5 +768,20 @@ mod tests {
     fn rejects_broken_json() {
         assert!(check("{").is_err());
         assert!(check("[]").is_err());
+    }
+
+    /// Debounce горячей перезагрузки: окно ~300 мс, а не 150.
+    ///
+    /// Раньше ветка `Timeout` сбрасывала накопленные id уже через 150 мс
+    /// тишины — вдвое раньше задокументированного окна, и вторая половина
+    /// многократной записи файла успевала прийти на уже перезагруженный плагин.
+    #[test]
+    fn hot_reload_window_is_300ms() {
+        assert_eq!(HOT_RELOAD_DEBOUNCE, Duration::from_millis(300));
+        assert!(!hot_reload_due(Duration::from_millis(0)));
+        assert!(!hot_reload_due(Duration::from_millis(150)));
+        assert!(!hot_reload_due(Duration::from_millis(299)));
+        assert!(hot_reload_due(Duration::from_millis(300)));
+        assert!(hot_reload_due(Duration::from_millis(500)));
     }
 }

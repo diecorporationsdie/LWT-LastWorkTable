@@ -9,7 +9,11 @@ export class PluginRegistry extends DisposableBase {
       throw new Error(`Plugin already active: ${id}`);
     }
     this.active.set(id, dispose);
-    return toDisposable(() => this.unregister(id));
+    // Удаляем только СВОЮ запись: старый dispose после переустановки не
+    // должен выгружать новую версию плагина с тем же id.
+    return toDisposable(() => {
+      if (this.active.get(id) === dispose) this.unregister(id);
+    });
   }
 
   unregister(id: string): void {

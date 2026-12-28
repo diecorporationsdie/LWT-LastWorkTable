@@ -909,7 +909,7 @@ export async function activate(ctx) {
   // --- публичный API: другие плагины добавляют свои меню -------------------
 
   const api = {
-    version: '1.0.0',
+    version: '1.1.0',
     /** @param {MenuSpec} spec @param {string} [owner] */
     addMenu(spec, owner = ctx.manifest.id) {
       // Не фильтруем: чужие команды могут появиться после этого вызова.

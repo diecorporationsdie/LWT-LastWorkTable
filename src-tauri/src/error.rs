@@ -215,4 +215,25 @@ mod tests {
         let e: AppError = io::Error::new(io::ErrorKind::NotFound, "gone").into();
         assert_eq!(e.code, ErrorCode::NotFound);
     }
+
+    /// Ошибка ввода-вывода обязана нести путь и код: иначе пользователь видит
+    /// «os error 2» без указания файла, а плагин не может разобрать код.
+    #[test]
+    fn io_error_keeps_code_and_path() {
+        let path = std::path::Path::new("C:\\project\\settings.json");
+        let err = io::Error::new(io::ErrorKind::NotFound, "файл не найден");
+        let e = AppError::io(path, err);
+        let text = e.to_string();
+        assert!(text.starts_with("NOT_FOUND: "), "{text}");
+        assert!(text.contains("C:\\project\\settings.json"), "{text}");
+        assert!(text.contains("файл не найден"), "{text}");
+        // Сериализация для фронта — та же строка «КОД: сообщение с путём».
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains("NOT_FOUND: C:\\\\project\\\\settings.json"), "{json}");
+
+        // Тот же код у TooLarge; путь тоже на месте.
+        let big = AppError::too_large(path, 100, 10);
+        assert!(big.to_string().starts_with("TOO_LARGE: "));
+        assert!(big.to_string().contains("settings.json"));
+    }
 }

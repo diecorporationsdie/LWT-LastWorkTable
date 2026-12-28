@@ -16,7 +16,8 @@ interface ProviderRecord {
   readonly description?: string;
   readonly api: unknown;
   readonly injects: DisposableStore;
-  readonly removedListeners: Set<() => void>;
+  /** Живые handle этого провайдера: `onRemoved` у каждого свой. */
+  readonly handles: Set<CapabilityHandleImpl<unknown>>;
   alive: boolean;
 }
 
@@ -26,6 +27,12 @@ function key(pluginId: string, capabilityId: string): string {
 
 class CapabilityHandleImpl<T> implements CapabilityHandle<T> {
   private disposed = false;
+  /**
+   * Подписчики ЭТОГО handle. Раньше множество жило в записи провайдера, и
+   * `dispose()` одного handle очищал чужие `onRemoved` — два потребителя
+   * одного API мешали друг другу. Изоляция подписчиков означает и это.
+   */
+  private readonly removedListeners = new Set<() => void>();
 
   constructor(private readonly record: ProviderRecord) {}
 
@@ -53,18 +60,41 @@ class CapabilityHandleImpl<T> implements CapabilityHandle<T> {
   onRemoved(listener: () => void): Disposable {
     // Подписка на уже мёртвый провайдер должна сработать сразу, иначе
     // потребитель навсегда останется ждать события, которое не придёт.
-    if (!this.record.alive) {
+    if (this.disposed || !this.record.alive) {
       listener();
       return toDisposable(() => {});
     }
-    this.record.removedListeners.add(listener);
-    return toDisposable(() => this.record.removedListeners.delete(listener));
+    this.removedListeners.add(listener);
+    // В реестре держим только handle с живыми слушателями: иначе каждый
+    // `find()`/`handle()` оставлял бы в записи провайдера мусор навсегда.
+    this.record.handles.add(this);
+    return toDisposable(() => {
+      this.removedListeners.delete(listener);
+      if (this.removedListeners.size === 0) {
+        this.record.handles.delete(this);
+      }
+    });
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.record.removedListeners.clear();
+    this.removedListeners.clear();
+    this.record.handles.delete(this);
+  }
+
+  /** Вызывается реестром при исчезновении провайдера. */
+  markRemoved(): void {
+    this.record.handles.delete(this);
+    const listeners = [...this.removedListeners];
+    this.removedListeners.clear();
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch (e) {
+        console.error('[capability] removed listener failed', e);
+      }
+    }
   }
 }
 
@@ -113,7 +143,7 @@ export class CapabilityRegistry extends DisposableBase {
       description,
       api,
       injects: new DisposableStore(),
-      removedListeners: new Set(),
+      handles: new Set(),
       alive: true,
     };
     this.providers.set(k, record);
@@ -122,7 +152,11 @@ export class CapabilityRegistry extends DisposableBase {
     this.notify({ type: 'provided', pluginId, capabilityId, version });
     this.settleWaiters();
 
-    return toDisposable(() => this.remove(pluginId, capabilityId));
+    // Старый dispose после HMR не должен снять НОВОГО провайдера с тем же
+    // ключом: удаляем только свою запись.
+    return toDisposable(() => {
+      if (this.providers.get(k) === record) this.remove(pluginId, capabilityId);
+    });
   }
 
   /**
@@ -311,14 +345,15 @@ export class CapabilityRegistry extends DisposableBase {
   private markDead(record: ProviderRecord): void {
     if (!record.alive) return;
     record.alive = false;
-    for (const l of [...record.removedListeners]) {
+    // Упавший handle не должен лишить onRemoved остальных handle.
+    for (const handle of [...record.handles]) {
       try {
-        l();
+        handle.markRemoved();
       } catch (e) {
         console.error('[capability] removed listener failed', e);
       }
     }
-    record.removedListeners.clear();
+    record.handles.clear();
     try {
       record.injects.dispose();
     } catch (e) {

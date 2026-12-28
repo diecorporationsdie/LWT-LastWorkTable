@@ -1743,7 +1743,7 @@ export async function activate(ctx) {
    * после отключения плагина и падал бы при клике.
    */
   const api = {
-    version: '1.0.0',
+    version: '1.2.0',
     /**
      * @param {{
      *   label: string;

@@ -15,15 +15,21 @@ export class IORegistry extends DisposableBase {
   declareOutput(pluginId: string, outputId: string): Disposable {
     const k = this.key(pluginId, outputId);
     if (this.outputs.has(k)) throw new Error(`Output already declared: ${k}`);
-    this.outputs.set(k, { listeners: new Set() });
-    return toDisposable(() => this.outputs.delete(k));
+    const bucket: OutputBucket = { listeners: new Set() };
+    this.outputs.set(k, bucket);
+    // Снимаем только свою запись, а не чужую с тем же ключом после HMR.
+    return toDisposable(() => {
+      if (this.outputs.get(k) === bucket) this.outputs.delete(k);
+    });
   }
 
   declareInput(pluginId: string, inputId: string, handler: InputHandler): Disposable {
     const k = this.key(pluginId, inputId);
     if (this.inputs.has(k)) throw new Error(`Input already declared: ${k}`);
     this.inputs.set(k, handler);
-    return toDisposable(() => this.inputs.delete(k));
+    return toDisposable(() => {
+      if (this.inputs.get(k) === handler) this.inputs.delete(k);
+    });
   }
 
   publish(pluginId: string, outputId: string, value: unknown): PluginStatusResult {
@@ -49,7 +55,9 @@ export class IORegistry extends DisposableBase {
     const bucket = this.outputs.get(k);
     if (!bucket) throw new Error(`output not declared: ${k}`);
     bucket.listeners.add(listener);
-    return toDisposable(() => bucket.listeners.delete(listener));
+    return toDisposable(() => {
+      bucket.listeners.delete(listener);
+    });
   }
 
   async inject(pluginId: string, inputId: string, value: unknown): Promise<PluginStatusResult> {

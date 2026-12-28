@@ -250,7 +250,7 @@ export async function activate(ctx) {
   // --- публичный API ------------------------------------------------------
 
   const api = {
-    version: '1.1.0',
+    version: '1.3.0',
     /**
      * @param {string} path
      * @param {{ name?: string; line?: number }} [options]

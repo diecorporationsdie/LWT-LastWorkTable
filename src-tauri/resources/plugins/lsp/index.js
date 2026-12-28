@@ -589,7 +589,7 @@ export async function activate(ctx) {
   // --- публичный API ------------------------------------------------------
 
   const api = {
-    version: '1.0.0',
+    version: '1.1.0',
     /**
      * Запросить автодополнение напрямую.
      * @param {string} languageId
