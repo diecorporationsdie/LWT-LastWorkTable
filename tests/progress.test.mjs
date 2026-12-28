@@ -110,7 +110,7 @@ test('progress: fail оставляет запись красной с текс�
 
     await progress.dismiss(handle.id);
     assert.equal(progress.list().length, 0);
-    assert.equal(events.at(-1).type, 'done');
+    assert.equal(events.at(-1).type, 'dismiss');
   } finally {
     progress.dispose();
   }
@@ -196,6 +196,19 @@ test('progress: отписанный подписчик больше не пол
     sub.dispose();
     handle.done();
     assert.deepEqual(seen, ['start']);
+  } finally {
+    progress.dispose();
+  }
+});
+
+test('progress: listenerCount показывает подписчиков, dispose подписки уменьшает', () => {
+  const progress = new ProgressService();
+  try {
+    assert.equal(progress.listenerCount(), 0);
+    const sub = progress.onDidChange(() => {});
+    assert.equal(progress.listenerCount(), 1);
+    sub.dispose();
+    assert.equal(progress.listenerCount(), 0);
   } finally {
     progress.dispose();
   }

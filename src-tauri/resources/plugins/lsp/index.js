@@ -83,7 +83,15 @@ export async function activate(ctx) {
 
   /** @type {Map<string, LanguageServer>} */
   const servers = new Map();
-  /** @type {Map<string, { ready: boolean; error?: string }>} */
+  /**
+   * Состояние серверов по языкам: статус, PID, ошибка, команда.
+   *
+   * `status` — единый словарь для пользователя: `starting` с момента запроса
+   * на запуск, `ready` после `initialize`, `stopped` после штатной остановки,
+   * `error` при отсутствии программы/падении/таймауте.
+   *
+   * @type {Map<string, { ready: boolean; status: 'starting'|'ready'|'stopped'|'error'; pid: number | null; error?: string; command?: string; languageId: string }>}
+   */
   const states = new Map();
   /** @type {string | null} */
   let workspaceRoot = null;
@@ -109,12 +117,72 @@ export async function activate(ctx) {
     }),
   );
 
+  /**
+   * Записать переход состояния и сделать его видимым: событие `lsp:state`
+   * (statusbar рисует точку), строка в logger (её забирает history) — на
+   * каждый переход, а не только на итог.
+   *
+   * @param {string} languageId
+   * @param {'starting'|'ready'|'stopped'|'error'} status
+   * @param {string} [error]
+   * @param {{ quiet?: boolean; pidOverride?: number | null }} [options]
+   */
+  function setState(languageId, status, error, options = {}) {
+    const entry = config[languageId];
+    const previous = states.get(languageId);
+    const pid = options.pidOverride !== undefined ? options.pidOverride : (servers.get(languageId)?.pid ?? null);
+    const next = {
+      ready: status === 'ready',
+      status,
+      pid: status === 'ready' || status === 'starting' ? pid : null,
+      ...(error ? { error } : {}),
+      ...(entry?.command ? { command: entry.command } : {}),
+      languageId,
+    };
+    states.set(languageId, next);
+    if (options.quiet) return next;
+    publishState();
+    // Строка перехода: уровень error для ошибок — history покрасит красным.
+    const line = `LSP ${languageId}: ${previous?.status ?? 'нет'} → ${status}${next.pid ? ` (pid ${next.pid})` : ''}${error ? ` — ${error}` : ''}`;
+    if (status === 'error') ctx.log.error(line);
+    else ctx.log.info(line);
+    ctx.events.emit('lsp:transition', {
+      languageId,
+      from: previous?.status ?? null,
+      to: status,
+      status,
+      pid: next.pid,
+      error,
+      message: line,
+      at: Date.now(),
+    });
+    void ctx.io.publish('transition', { languageId, from: previous?.status ?? null, to: status, pid: next.pid, error });
+    return next;
+  }
+
   /** Перезапустить все серверы (после смены проекта или конфигурации). */
   async function restartAll() {
-    for (const [, server] of servers) await server.stop();
-    servers.clear();
-    states.clear();
-    publishState();
+    const handle = await ctx.progress.begin('Перезапуск LSP');
+    try {
+      for (const [, server] of servers) await server.stop();
+      for (const languageId of [...states.keys()]) {
+        setState(languageId, 'stopped', undefined, { pidOverride: null });
+      }
+      servers.clear();
+      // Открытые документы запускают свои серверы заново по требованию при
+      // следующем запросе автодополнения; здесь только явная остановка.
+      publishState();
+      handle.done();
+      ctx.events.emit('lsp:restarted', { ok: true });
+    } catch (error) {
+      handle.fail(error);
+      ctx.log.error(`Перезапуск LSP: ошибка — ${String(error)}`);
+      ctx.ui.notify(`Не удалось перезапустить языковые серверы: ${String(error)}`, {
+        level: 'error',
+      });
+      ctx.events.emit('lsp:restarted', { ok: false, error: String(error) });
+      throw error;
+    }
   }
 
   function publishState() {
@@ -162,20 +230,41 @@ export async function activate(ctx) {
       return null;
     }
 
+    // Запуск сервера (spawn + initialize + didOpen) — долгая операция:
+    // statusbar показывает лоадер-нянкета, history пишет строку. Handle
+    // явно завершается на каждом из выходов, чтобы операция не повисла.
+    const progress = await ctx.progress.begin(`Запуск LSP: ${languageId}`);
+    ctx.log.info(`LSP ${languageId}: запуск — ${entry.command}`);
+    let progressDone = false;
+    const finishOk = () => {
+      if (progressDone) return;
+      progressDone = true;
+      progress.done();
+    };
+    /** @param {unknown} error */
+    const finishFail = (error) => {
+      if (progressDone) return;
+      progressDone = true;
+      progress.fail(error);
+    };
+
     // Проверка наличия программы: без неё пользователь получит «os error 2».
     const resolved = await proc.which(entry.command).catch(() => null);
     if (!resolved) {
-      states.set(languageId, { ready: false, error: `не найдена программа "${entry.command}"` });
-      publishState();
+      const message = `не найдена программа "${entry.command}"`;
+      setState(languageId, 'error', message);
+      finishFail(message);
       ctx.log.info(
         `LSP для "${languageId}" недоступен: "${entry.command}" нет в PATH. ` +
           'Установите сервер или задайте другой через команду lsp.setServers.',
       );
+      ctx.ui.notify(`LSP ${languageId}: ${message}`, { level: 'warn' });
       return null;
     }
 
     if (servers.size >= MAX_SERVERS) {
       ctx.log.warn(`достигнут предел серверов (${MAX_SERVERS}): ${languageId} не запущен`);
+      finishFail(`достигнут предел серверов (${MAX_SERVERS})`);
       return null;
     }
 
@@ -183,10 +272,16 @@ export async function activate(ctx) {
     const server = new LanguageServer({
       languageId,
       onStateChange: (state) => {
-        states.set(state.languageId, { ready: state.ready, error: state.error });
-        publishState();
+        // Сервер сам сообщает переходы: ready после initialize, error/stopped
+        // при выходе процесса или ошибке чтения. Записываем их в историю.
+        // PID до `ready` ещё может быть не присвоен — тогда он null.
+        if (state.ready) setState(state.languageId, 'ready');
+        else if (state.error) setState(state.languageId, 'error', state.error);
+        else setState(state.languageId, 'stopped');
       },
     });
+    // «starting» виден пользователю до первого ответа сервера.
+    setState(languageId, 'starting');
 
     server.onDiagnostics((params) => {
       const payload = /** @type {{ uri?: string; diagnostics?: any[] } | null} */ (params);
@@ -230,13 +325,15 @@ export async function activate(ctx) {
       });
     } catch (e) {
       ctx.log.error(`не удалось запустить LSP для "${languageId}"`, e);
-      states.set(languageId, { ready: false, error: String(e) });
-      publishState();
+      setState(languageId, 'error', String(e));
+      finishFail(e);
       await server.stop();
       return null;
     }
 
     servers.set(languageId, server);
+    setState(languageId, 'ready');
+    finishOk();
     ctx.log.info(`LSP запущен: ${languageId} (${entry.command})`);
 
     // Открываем уже открытые документы этого языка: сервер стартовал позже,
@@ -387,7 +484,40 @@ export async function activate(ctx) {
   // --- команды ------------------------------------------------------------
 
   ctx.subscriptions.add(
-    ctx.commands.register('lsp.state', () => Object.fromEntries(states), 'Состояние языковых серверов'),
+    ctx.commands.register('lsp.state', () => {
+      const snapshot = Object.fromEntries(states);
+      // Команда «состояние» не должна быть невидимой: короткая запись в лог
+      // (её видит history как информационную строку) + событие для панелей.
+      ctx.log.info(
+        `lsp.state: ${Object.entries(snapshot)
+          .map(([id, value]) => `${id}=${value.status}${value.pid ? ` pid=${value.pid}` : ''}`)
+          .join(', ') || 'серверы не запускались'}`,
+      );
+      ctx.events.emit('lsp:status', snapshot);
+      return snapshot;
+    }, 'Состояние языковых серверов (доступность, PID, статус)'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lsp.status', async () => {
+      // «Доступность программы, PID, статус» одним вызовом для панели/палитры.
+      /** @type {Record<string, { configured: boolean; installed: boolean; command: string; found: string | null; status: string; pid: number | null; error?: string }>} */
+      const out = {};
+      for (const [languageId, entry] of Object.entries(config)) {
+        const found = await proc.which(entry.command).catch(() => null);
+        const current = states.get(languageId);
+        out[languageId] = {
+          configured: true,
+          installed: Boolean(found),
+          command: entry.command,
+          found: found ?? null,
+          status: current?.status ?? 'stopped',
+          pid: current?.pid ?? null,
+          ...(current?.error ? { error: current.error } : {}),
+        };
+      }
+      ctx.events.emit('lsp:status', out);
+      return out;
+    }, 'Статус языковых серверов: программа, PID, starting/ready/stopped/error'),
   );
   ctx.subscriptions.add(
     ctx.commands.register(
@@ -396,18 +526,34 @@ export async function activate(ctx) {
        * @param {{ languageId?: string } | undefined} args
        */
       async (args) => {
-        if (args?.languageId) {
-          const server = servers.get(args.languageId);
-          if (server) {
-            await server.stop();
-            servers.delete(args.languageId);
+        const label = args?.languageId ? `Перезапуск LSP: ${args.languageId}` : 'Перезапуск всех LSP';
+        const handle = await ctx.progress.begin(label);
+        try {
+          if (args?.languageId) {
+            const languageId = args.languageId;
+            const server = servers.get(languageId);
+            if (server) {
+              await server.stop();
+              servers.delete(languageId);
+            }
+            setState(languageId, 'stopped');
+            handle.done();
+            ctx.events.emit('lsp:restarted', { languageId, ok: true });
+            return true;
           }
-          states.delete(args.languageId);
-          publishState();
+          await restartAll();
+          handle.done();
           return true;
+        } catch (error) {
+          handle.fail(error);
+          ctx.ui.notify(`${label}: ${String(error)}`, { level: 'error' });
+          ctx.events.emit('lsp:restarted', {
+            ok: false,
+            languageId: args?.languageId,
+            error: String(error),
+          });
+          return false;
         }
-        await restartAll();
-        return true;
       },
       'Перезапустить языковой сервер',
     ),

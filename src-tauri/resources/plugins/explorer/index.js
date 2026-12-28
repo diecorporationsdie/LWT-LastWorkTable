@@ -1186,9 +1186,36 @@ class ExplorerTree {
 
   async refreshAll() {
     if (!this.#rootPath) return;
+    // «Обновить дерево» — скрытая операция: progress даёт лоадер в statusbar,
+    // history пишет строку начала/исхода, ошибка — тост и красная запись.
+    this.#ctx.log.info('Обновление дерева: начато');
+    const handle = await this.#ctx.progress.begin('Обновление дерева');
     const scroll = this.#container.scrollTop;
-    await this.#render();
-    this.#container.scrollTop = scroll;
+    try {
+      const ok = await this.#render();
+      this.#container.scrollTop = scroll;
+      if (ok === false) {
+        // `#render` уже показал причину в дереве; канал feedback обязан знать
+        // о провале: тост + failed-запись прогресса.
+        const error = new Error(`не удалось прочитать ${this.#rootPath}`);
+        handle.fail(error);
+        this.#ctx.log.error(`Не удалось обновить дерево: ${error.message}`);
+        this.#ctx.ui.notify(`Не удалось обновить дерево: ${error.message}`, {
+          level: 'error',
+        });
+        return false;
+      }
+      handle.done();
+      this.#ctx.log.info('Обновление дерева: завершено');
+      return true;
+    } catch (error) {
+      handle.fail(error);
+      this.#ctx.log.error(`Не удалось обновить дерево: ${String(error)}`);
+      this.#ctx.ui.notify(`Не удалось обновить дерево: ${String(error)}`, {
+        level: 'error',
+      });
+      return false;
+    }
   }
 
   /**
@@ -1328,12 +1355,12 @@ class ExplorerTree {
       entries = await this.readDirectory(this.#rootPath);
     } catch (e) {
       this.#showPlaceholder(`Не удалось прочитать: ${String(e)}`);
-      return;
+      return false;
     }
 
     if (entries.length === 0) {
       this.#showPlaceholder(this.#filter ? 'Ничего не найдено' : 'Папка пуста');
-      return;
+      return true;
     }
 
     const fragment = document.createDocumentFragment();
@@ -1348,6 +1375,7 @@ class ExplorerTree {
       const node = /** @type {any} */ (child)._node;
       if (node) await node.renderIfExpanded();
     }
+    return true;
   }
 
   /** @param {string} dirPath */

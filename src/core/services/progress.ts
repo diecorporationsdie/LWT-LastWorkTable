@@ -23,7 +23,7 @@ export interface ProgressInfo {
  * `done` — успешно завершена и удалена из активных.
  */
 export interface ProgressEvent {
-  readonly type: 'start' | 'update' | 'done';
+  readonly type: 'start' | 'update' | 'done' | 'dismiss';
   readonly entry: ProgressInfo;
 }
 
@@ -165,13 +165,20 @@ export class ProgressService {
     return [...this.entries.values()].map((entry) => ({ ...entry }));
   }
 
+  /** Сколько сейчас подписчиков: диагностика утечек (dispose обязан снять). */
+  listenerCount(): number {
+    return this.listeners.size;
+  }
+
   dismiss(id: number): Promise<void> {
     const current = this.entries.get(id);
     if (!current || current.state !== 'failed') return Promise.resolve();
     this.clearTimer(id);
     this.entries.delete(id);
     // Служебное событие «запись снята»: history/statusbar перерисовываются.
-    this.emit({ type: 'done', entry: { ...current, state: 'running', error: undefined } });
+    // Отдельный тип, а не `done`: history не должна писать «успех» о
+    // снятой ошибке, а statusbar просто перерисовывает список.
+    this.emit({ type: 'dismiss', entry: current });
     return Promise.resolve();
   }
 

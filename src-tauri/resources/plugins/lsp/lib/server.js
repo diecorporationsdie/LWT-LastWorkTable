@@ -64,6 +64,11 @@ export class LanguageServer {
     return this.#ready && !this.#disposed;
   }
 
+  /** PID процесса сервера: `null`, пока процесс не запущен. */
+  get pid() {
+    return this.#proc?.pid ?? null;
+  }
+
   get capabilities() {
     return this.#capabilities;
   }
@@ -115,6 +120,7 @@ export class LanguageServer {
     );
     this.#subs.push(
       handle.onError((/** @type {string} */ message) => {
+        this.#ready = false;
         this.#onStateChange({
           languageId: this.#languageId,
           ready: false,
