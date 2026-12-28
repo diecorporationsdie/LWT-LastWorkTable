@@ -53,7 +53,7 @@
 }
 
 .explorer-header-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--ide-hover-strong);
   color: var(--ide-fg);
 }
 
@@ -71,7 +71,7 @@
 
 .explorer-header-btn[data-action='new-file']:hover {
   background: var(--ide-accent);
-  color: #fff;
+  color: var(--ide-on-accent);
 }
 
 /* ===== Ввод имени прямо в дереве ===== */
@@ -108,7 +108,7 @@
 /* Причина отказа видна рядом с полем, а не в уведомлении поверх окна. */
 .explorer-inline-error {
   padding: 0 8px 4px 28px;
-  color: #f48771;
+  color: var(--ide-danger);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -188,12 +188,12 @@
 }
 
 .explorer-row:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--ide-hover);
 }
 
 .explorer-row:focus-visible,
 .explorer-row.selected {
-  background: rgba(10, 132, 255, 0.18);
+  background: var(--ide-hover-strong);
 }
 
 .explorer-row.active-file .explorer-label {
@@ -267,7 +267,7 @@
 
 .explorer-error {
   padding: 4px 8px 4px 20px;
-  color: #f48771;
+  color: var(--ide-danger);
   font-size: 11px;
   line-height: 1.4;
   white-space: normal;
@@ -282,7 +282,7 @@
   background: var(--ide-sidebar-bg);
   border: 1px solid var(--ide-border);
   border-radius: var(--ide-radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 24px var(--ide-shadow);
   z-index: 9500;
   display: flex;
   flex-direction: column;
@@ -326,7 +326,7 @@
 
 .explorer-menu-item:hover,
 .explorer-menu-item:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--ide-hover);
   outline: none;
 }
 
@@ -341,11 +341,11 @@
 }
 
 .explorer-menu-item.danger {
-  color: #f48771;
+  color: var(--ide-danger);
 }
 
 .explorer-menu-item.danger:hover {
-  background: rgba(244, 135, 113, 0.14);
+  background: var(--ide-danger-soft);
 }
 
 .explorer-menu-sep {

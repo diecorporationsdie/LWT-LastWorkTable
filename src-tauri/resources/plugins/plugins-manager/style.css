@@ -76,7 +76,7 @@
 }
 
 .aroma-plugins__tab:hover {
-  background: rgba(128, 128, 128, 0.12);
+  background: var(--ide-hover);
   color: var(--ide-fg);
 }
 
@@ -94,14 +94,14 @@
 .aroma-plugins__tab-count {
   padding: 0 5px;
   border-radius: 8px;
-  background: rgba(128, 128, 128, 0.2);
+  background: var(--ide-hover);
   font-size: 9px;
   font-weight: 400;
   color: var(--ide-fg-muted);
 }
 
 .aroma-plugins__tab--active .aroma-plugins__tab-count {
-  background: rgba(10, 132, 255, 0.22);
+  background: var(--ide-hover-strong);
   color: var(--ide-fg);
 }
 
@@ -120,7 +120,7 @@
 .aroma-plugins__btn--primary {
   background: var(--ide-accent);
   border-color: var(--ide-accent);
-  color: #fff;
+  color: var(--ide-on-accent);
 }
 
 .aroma-plugins__btn--primary:hover {
@@ -166,7 +166,7 @@
 
 /* Бейдж «плагин входит в группу N» на вкладке «Все». */
 .aroma-plugins__badge--group {
-  background: rgba(10, 132, 255, 0.16);
+  background: var(--ide-accent-soft);
   color: var(--ide-accent);
   text-transform: none;
   letter-spacing: 0;
@@ -187,7 +187,7 @@
 .aroma-plugins__btn:hover {
   background: var(--ide-accent);
   border-color: var(--ide-accent);
-  color: #fff;
+  color: var(--ide-on-accent);
 }
 
 .aroma-plugins__btn--ghost {
@@ -195,14 +195,14 @@
 }
 
 .aroma-plugins__btn--danger {
-  color: #f48771;
-  border-color: #f4877155;
+  color: var(--ide-danger);
+  border-color: var(--ide-danger-border);
 }
 
 .aroma-plugins__btn--danger:hover {
-  background: #f4877122;
-  border-color: #f48771;
-  color: #f48771;
+  background: var(--ide-danger-soft);
+  border-color: var(--ide-danger);
+  color: var(--ide-danger);
 }
 
 .aroma-plugins__search {
@@ -296,7 +296,7 @@
 .aroma-plugins__badge {
   padding: 1px 6px;
   border-radius: 3px;
-  background: rgba(128, 128, 128, 0.16);
+  background: var(--ide-hover);
   font-size: 9px;
   color: var(--ide-fg-muted);
   text-transform: uppercase;
@@ -304,8 +304,8 @@
 }
 
 .aroma-plugins__badge--on {
-  background: rgba(78, 201, 176, 0.16);
-  color: #4ec9b0;
+  background: var(--ide-success-soft);
+  color: var(--ide-success);
 }
 
 .aroma-plugins__desc {
@@ -318,7 +318,7 @@
 .aroma-plugins__error {
   margin: 6px 0 0;
   font-size: 11px;
-  color: #f48771;
+  color: var(--ide-danger);
   line-height: 1.45;
 }
 
@@ -351,7 +351,7 @@
   position: absolute;
   inset: 0;
   border-radius: 9px;
-  background: rgba(128, 128, 128, 0.3);
+  background: var(--ide-border-strong);
   border: 1px solid var(--ide-border);
   transition: background 140ms ease, border-color 140ms ease;
 }
@@ -369,13 +369,13 @@
 }
 
 .aroma-plugins__switch input:checked + .aroma-plugins__slider {
-  background: rgba(78, 201, 176, 0.28);
-  border-color: #4ec9b088;
+  background: var(--ide-success-border);
+  border-color: var(--ide-success-border);
 }
 
 .aroma-plugins__switch input:checked + .aroma-plugins__slider::before {
   transform: translateX(14px);
-  background: #4ec9b0;
+  background: var(--ide-success);
 }
 
 .aroma-plugins__switch input:focus-visible + .aroma-plugins__slider {
@@ -400,11 +400,11 @@
 }
 
 .aroma-plugins__foot[data-kind='error'] {
-  color: #f48771;
+  color: var(--ide-danger);
 }
 
 .aroma-plugins__foot[data-kind='ok'] {
-  color: #4ec9b0;
+  color: var(--ide-success);
 }
 
 /* --- Модальное окно ------------------------------------------------------ */
@@ -444,7 +444,7 @@
 }
 
 .aroma-plugins__close:hover {
-  background: rgba(128, 128, 128, 0.18);
+  background: var(--ide-hover);
   color: var(--ide-fg);
 }
 

@@ -646,9 +646,13 @@ export async function activate(ctx) {
     );
   }
 
-  // --- Панель в регионе bottom ---------------------------------------------
+  // --- Панель под проводником, на высоте нижней области ---------------------
+  //
+  // История — не часть терминала: она живёт в боковой колонке под деревом
+  // проекта и занимает ровно высоту `bottom` (dock). Терминал при этом
+  // остаётся единственным владельцем нижней области.
 
-  const slot = await ctx.ui.slot('bottom', { scroll: false });
+  const slot = await ctx.ui.slot('sidebar', { scroll: false, dock: 'bottom' });
   ctx.subscriptions.add(slot);
   slot.element.replaceChildren();
 
@@ -662,6 +666,15 @@ export async function activate(ctx) {
   title.className = 'history-title';
   title.textContent = '▚ ИСТОРИЯ СЕССИИ';
   head.appendChild(title);
+  // Счётчик в той же строке, что и заголовок: в узкой колонке проводника
+  // каждая строка шапки на счету.
+  countLabel = document.createElement('span');
+  countLabel.className = 'history-count';
+  head.appendChild(countLabel);
+  // Кнопки — в строке заголовка справа; чипы идут под ними.
+  const actions = document.createElement('div');
+  actions.className = 'history-actions';
+  head.appendChild(actions);
   typeChips = document.createElement('div');
   typeChips.className = 'history-chips history-chips--type';
   for (const [value, label] of [
@@ -688,26 +701,27 @@ export async function activate(ctx) {
   pauseEl.type = 'button';
   pauseEl.className = 'history-btn history-btn--pause';
   pauseEl.dataset.action = 'pause';
-  pauseEl.textContent = '⏸ пауза';
+  pauseEl.textContent = '⏸';
+  pauseEl.setAttribute('aria-label', 'Пауза');
   pauseEl.title = 'Остановить автоскролл к новым строкам';
   pauseButton = pauseEl;
-  head.appendChild(pauseEl);
+  actions.appendChild(pauseEl);
   const clearButton = document.createElement('button');
   clearButton.type = 'button';
   clearButton.className = 'history-btn history-btn--clear';
   clearButton.dataset.action = 'clear';
-  clearButton.textContent = '⌫ очистить';
-  head.appendChild(clearButton);
+  clearButton.textContent = '⌫';
+  clearButton.setAttribute('aria-label', 'Очистить ленту');
+  clearButton.title = 'Очистить ленту';
+  actions.appendChild(clearButton);
   const sessionButton = document.createElement('button');
   sessionButton.type = 'button';
-  sessionButton.className = 'history-btn';
+  sessionButton.className = 'history-btn history-btn--session';
   sessionButton.dataset.action = 'session';
-  sessionButton.textContent = '📄 история сессии';
+  sessionButton.textContent = '📄';
+  sessionButton.setAttribute('aria-label', 'История сессии');
   sessionButton.title = 'Показать последние строки лог-файла сессии (core.fs, по запросу)';
-  head.appendChild(sessionButton);
-  countLabel = document.createElement('span');
-  countLabel.className = 'history-count';
-  head.appendChild(countLabel);
+  actions.appendChild(sessionButton);
   panel.appendChild(head);
 
   feed = document.createElement('div');
@@ -744,7 +758,8 @@ export async function activate(ctx) {
     paused = !paused;
     if (!paused) followTail = true;
     pauseButton.classList.toggle('history-btn--paused', paused);
-    pauseButton.textContent = paused ? '▶ продолжить' : '⏸ пауза';
+    pauseButton.textContent = paused ? '▶' : '⏸';
+    pauseButton.setAttribute('aria-label', paused ? 'Продолжить' : 'Пауза');
     pauseButton.setAttribute('aria-pressed', paused ? 'true' : 'false');
     if (!paused && feed) feed.scrollTop = feed.scrollHeight;
   });
@@ -814,7 +829,8 @@ export async function activate(ctx) {
       if (!paused) followTail = true;
       if (pauseButton) {
         pauseButton.classList.toggle('history-btn--paused', paused);
-        pauseButton.textContent = paused ? '▶ продолжить' : '⏸ пауза';
+        pauseButton.textContent = paused ? '▶' : '⏸';
+        pauseButton.setAttribute('aria-label', paused ? 'Продолжить' : 'Пауза');
         pauseButton.setAttribute('aria-pressed', paused ? 'true' : 'false');
       }
       if (!paused && feed) feed.scrollTop = feed.scrollHeight;

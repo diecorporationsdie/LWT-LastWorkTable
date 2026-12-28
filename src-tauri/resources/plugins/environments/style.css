@@ -40,7 +40,7 @@
 }
 
 .aroma-env__toggle:hover {
-  background: rgba(128, 128, 128, 0.1);
+  background: var(--ide-hover);
 }
 
 .aroma-env__chevron {
@@ -63,8 +63,8 @@
   max-width: 45%;
   padding: 1px 6px;
   border-radius: 3px;
-  background: rgba(78, 201, 176, 0.16);
-  color: #4ec9b0;
+  background: var(--ide-success-soft);
+  color: var(--ide-success);
   font-size: 9px;
   font-weight: 500;
   letter-spacing: 0;
@@ -113,7 +113,7 @@
 
 .aroma-env__add:hover {
   background: var(--ide-accent);
-  color: #fff;
+  color: var(--ide-on-accent);
 }
 
 /* --- Список окружений ---------------------------------------------------- */
@@ -181,8 +181,8 @@
 }
 
 .aroma-env__icon:hover {
-  background: rgba(244, 135, 113, 0.16);
-  color: #f48771;
+  background: var(--ide-danger-soft);
+  color: var(--ide-danger);
 }
 
 .aroma-env__tools {
@@ -195,7 +195,7 @@
 .aroma-env__tool {
   padding: 1px 6px;
   border-radius: 3px;
-  background: rgba(128, 128, 128, 0.16);
+  background: var(--ide-hover);
   font-family: var(--ide-font-mono, ui-monospace, Consolas, monospace);
   font-size: 10px;
   color: var(--ide-fg-muted);
@@ -239,7 +239,7 @@
 }
 
 .aroma-env__foot b {
-  color: #4ec9b0;
+  color: var(--ide-success);
 }
 
 /* --- Выбор инструментов -------------------------------------------------- */
@@ -278,7 +278,7 @@
 
 .aroma-env__option--on {
   border-color: var(--ide-border);
-  background: rgba(128, 128, 128, 0.08);
+  background: var(--ide-hover);
 }
 
 .aroma-env__option-head {
@@ -362,7 +362,7 @@
 
 .aroma-env__btn:hover:not(:disabled) {
   background: var(--ide-accent);
-  color: #fff;
+  color: var(--ide-on-accent);
 }
 
 .aroma-env__btn:disabled {

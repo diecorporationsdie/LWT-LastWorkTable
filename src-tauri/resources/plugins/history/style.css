@@ -1,23 +1,25 @@
 /*
  * История событий — кибер-панк MMO-чат.
  *
- * Панель живёт в регионе `bottom` (отдельный слот, чужие слоты не трогаются).
+ * Панель живёт в боковой колонке, под проводником и на одной высоте с
+ * нижней областью (dock: 'bottom'): слот даёт ей ровно высоту терминала.
  * Тёмный фон, неоновая рамка, моноширинный шрифт, строки «пролетают» с
- * fade-in. Цвета — через токены IDE с неоновыми акцентами.
+ * fade-in. Цвета — общие токены IDE (`--ide-*`), поэтому лента и остальной
+ * интерфейс выглядят одной темой.
  */
 
 .history-panel {
   display: flex;
   flex-direction: column;
-  min-height: 140px;
+  height: 100%;
+  min-height: 0;
   max-height: 100%;
-  flex: 1 1 auto;
   min-width: 0;
-  background: linear-gradient(180deg, #070b14 0%, #0a1020 60%, #08101c 100%);
-  border-top: 1px solid rgba(24, 231, 255, 0.35);
+  background: linear-gradient(180deg, var(--ide-bg) 0%, #0a1020 60%, #08101c 100%);
+  border-top: 1px solid var(--ide-accent-border);
   border-bottom: 1px solid rgba(255, 59, 212, 0.3);
   box-shadow: inset 0 0 24px rgba(24, 231, 255, 0.06);
-  color: #d8f8ff;
+  color: var(--ide-fg);
   font-family: var(--ide-font, ui-monospace, Consolas, monospace);
   font-size: 12px;
   overflow: hidden;
@@ -27,36 +29,63 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 4px 6px;
+  padding: 4px 8px;
   flex: 0 0 auto;
   border-bottom: 1px solid rgba(24, 231, 255, 0.2);
-  background: rgba(5, 9, 18, 0.85);
+  background: var(--ide-titlebar-bg);
 }
 
 .history-title {
   flex: 0 0 auto;
-  color: #18e7ff;
+  color: var(--ide-accent);
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-shadow: 0 0 8px rgba(24, 231, 255, 0.55);
+  text-shadow: 0 0 8px var(--ide-glow);
   margin-right: 4px;
+  order: -3;
+}
+
+/* Счётчик и кнопки — в строке заголовка, чипы идут под ними. */
+.history-count {
+  order: -2;
+}
+
+.history-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  order: -1;
 }
 
 .history-chips {
   display: flex;
-  flex-wrap: wrap;
+  /* Одна строка с горизонтальной прокруткой: в узкой колонке проводника
+     перенос чипов съедал бы половину панели. */
+  flex-wrap: nowrap;
   gap: 4px;
   align-items: center;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1 0 100%;
+}
+
+.history-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.history-chip {
+  flex: 0 0 auto;
 }
 
 .history-chip {
   padding: 2px 7px;
-  border: 1px solid rgba(24, 231, 255, 0.28);
+  border: 1px solid var(--ide-border-strong);
   border-radius: 999px;
   background: transparent;
-  color: #8fc7d8;
+  color: var(--ide-fg-muted);
   font: inherit;
   font-size: 10px;
   line-height: 1.4;
@@ -65,39 +94,39 @@
 }
 
 .history-chip:hover {
-  border-color: rgba(24, 231, 255, 0.65);
-  color: #d8f8ff;
+  border-color: var(--ide-accent);
+  color: var(--ide-fg);
 }
 
 .history-chip--active {
-  border-color: #18e7ff;
-  background: rgba(24, 231, 255, 0.14);
-  color: #d8f8ff;
+  border-color: var(--ide-accent);
+  background: var(--ide-hover-strong);
+  color: var(--ide-fg);
   box-shadow: 0 0 8px rgba(24, 231, 255, 0.25);
 }
 
 .history-chips--type .history-chip[data-type="success"].history-chip--active {
-  border-color: #54ffb0;
-  background: rgba(84, 255, 176, 0.12);
-  color: #54ffb0;
+  border-color: var(--ide-success);
+  background: var(--ide-success-soft);
+  color: var(--ide-success);
 }
 
 .history-chips--type .history-chip[data-type="warn"].history-chip--active {
-  border-color: #ffc857;
-  background: rgba(255, 200, 87, 0.12);
-  color: #ffc857;
+  border-color: var(--ide-warn);
+  background: var(--ide-warn-soft);
+  color: var(--ide-warn);
 }
 
 .history-chips--type .history-chip[data-type="error"].history-chip--active {
-  border-color: #ff3bd4;
-  background: rgba(255, 59, 212, 0.14);
-  color: #ff6ee0;
+  border-color: var(--ide-accent-2);
+  background: var(--ide-error-soft);
+  color: var(--ide-error);
 }
 
 .history-chips--type .history-chip[data-type="debug"].history-chip--active {
-  border-color: #7a8aa6;
+  border-color: var(--ide-fg-dim);
   background: rgba(122, 138, 166, 0.14);
-  color: #b9c6db;
+  color: var(--ide-fg-muted);
 }
 
 .history-btn {
@@ -115,21 +144,31 @@
 }
 
 .history-btn:hover {
-  border-color: #ff3bd4;
+  border-color: var(--ide-accent-2);
   box-shadow: 0 0 8px rgba(255, 59, 212, 0.35);
   color: #ffd0f5;
 }
 
+/* Кнопки-иконки: подпись доступна через title и aria-label, а на узкой
+   панели не отнимает места у ленты. */
+.history-btn[data-action="pause"],
+.history-btn[data-action="clear"],
+.history-btn--session {
+  min-width: 24px;
+  padding: 2px 6px;
+  text-align: center;
+}
+
 .history-btn--paused {
-  border-color: #ffc857;
-  color: #ffc857;
-  background: rgba(255, 200, 87, 0.12);
+  border-color: var(--ide-warn);
+  color: var(--ide-warn);
+  background: var(--ide-warn-soft);
   box-shadow: 0 0 8px rgba(255, 200, 87, 0.35);
 }
 
 .history-count {
   margin-left: auto;
-  color: #6d7f99;
+  color: var(--ide-fg-dim);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -146,11 +185,15 @@
   flex-direction: column;
   gap: 1px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(24, 231, 255, 0.35) transparent;
+  scrollbar-color: var(--ide-scroll-thumb) transparent;
 }
 
 .history-row {
   display: flex;
+  /* В колонке проводника узко: если сообщение не помещается рядом со
+     временем и плагином, оно переносится на свою строку целиком, а не
+     рвётся на узкой полосе. */
+  flex-wrap: wrap;
   gap: 8px;
   align-items: baseline;
   padding: 1px 4px;
@@ -185,49 +228,49 @@
 
 .history-row__time {
   flex: 0 0 auto;
-  color: #5f738f;
+  color: var(--ide-fg-dim);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 .history-row__plugin {
   flex: 0 0 auto;
-  color: #7b8fb0;
+  color: var(--ide-fg-muted);
   font-size: 11px;
 }
 
 .history-row__text {
-  flex: 1 1 auto;
+  flex: 1 1 180px;
   min-width: 0;
 }
 
 /* Цветовой хайлайт по типу события. */
 .history-row--info {
-  color: #7fe9ff;
-  border-left-color: rgba(24, 231, 255, 0.55);
+  color: var(--ide-info);
+  border-left-color: var(--ide-accent-border);
   text-shadow: 0 0 5px rgba(24, 231, 255, 0.25);
 }
 
 .history-row--success {
-  color: #63ffb9;
-  border-left-color: rgba(84, 255, 176, 0.6);
+  color: var(--ide-success);
+  border-left-color: var(--ide-success-border);
   text-shadow: 0 0 5px rgba(84, 255, 176, 0.25);
 }
 
 .history-row--warn {
-  color: #ffc857;
-  border-left-color: rgba(255, 200, 87, 0.65);
+  color: var(--ide-warn);
+  border-left-color: var(--ide-warn-border);
   text-shadow: 0 0 5px rgba(255, 200, 87, 0.25);
 }
 
 .history-row--error {
-  color: #ff6ee0;
+  color: var(--ide-error);
   border-left-color: rgba(255, 59, 212, 0.75);
   background: rgba(255, 59, 212, 0.05);
   text-shadow: 0 0 6px rgba(255, 59, 212, 0.35);
 }
 
 .history-row--debug {
-  color: #7a8aa6;
+  color: var(--ide-fg-dim);
   border-left-color: rgba(122, 138, 166, 0.35);
 }

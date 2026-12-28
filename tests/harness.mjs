@@ -793,12 +793,14 @@ class FakeUiHost {
     element.dataset.position = options.position ?? 'relative';
     element.dataset.tier = options.tier ?? (region === 'overlay' ? 'overlay' : 'normal');
     element.dataset.grow = options.grow ? 'true' : 'false';
+    if (options.dock) element.dataset.dock = options.dock;
     const slot = {
       id,
       region,
       element,
       tier: element.dataset.tier,
       zIndex: 1,
+      options,
       create: (tag) =>
         typeof document !== 'undefined' ? document.createElement(tag) : makeStubElement(),
       addSlot: (opts) => this.slot(region, opts),

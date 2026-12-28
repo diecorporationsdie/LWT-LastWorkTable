@@ -1,6 +1,7 @@
 /**
- * Витрина для README: настоящие плагины `editor`, `statusbar` и `history`
- * в настоящем DOM, в раскладке IDE. Это НЕ мокап: берутся те же
+ * Витрина для README: настоящие плагины `explorer`, `editor`, `terminal`,
+ * `statusbar` и `history` в настоящем DOM, в раскладке IDE. Это НЕ мокап:
+ * берутся те же
  * `resources/plugins/*` через `GraphModuleLoader`, те же CSS.
  *
  * Страница не входит в обязательные проверки (`npm run test:browser`), но
@@ -16,6 +17,9 @@
 import { GraphModuleLoader } from '../../src/core/plugin/module-loader';
 import type { PluginManifest } from '../../src/core/plugin/source';
 import { ProgressService } from '../../src/core/services/progress';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 import '../../src/styles/base.css';
 import '../../src/styles/layout.css';
 import '../../src/styles/scrollbar.css';
@@ -256,7 +260,10 @@ async function main(): Promise<void> {
       },
       events,
       ui: {
-        async slot(region: string, options?: { grow?: boolean; scroll?: boolean }) {
+        async slot(
+          region: string,
+          options?: { grow?: boolean; scroll?: boolean; dock?: string },
+        ) {
           const element = document.createElement('div');
           element.className = 'ide-slot';
           element.dataset.region = region;
@@ -264,6 +271,7 @@ async function main(): Promise<void> {
           element.dataset.grow = options?.grow ? 'true' : 'false';
           element.dataset.position = 'relative';
           element.dataset.tier = 'normal';
+          if (options?.dock) element.dataset.dock = options.dock;
           if (!options?.scroll) element.style.overflow = 'hidden';
           regions[region]?.appendChild(element);
           const handle: Slot = { element, dispose: () => element.remove(), dataset: element.dataset };
@@ -347,6 +355,60 @@ async function main(): Promise<void> {
   const editor = await loadPlugin('editor', { 'core.fs': fs });
   await loadPlugin('history', { 'core.fs': fs, 'core.log': writer });
   const statusbar = await loadPlugin('statusbar');
+
+  // Терминал — настоящий xterm.js, а PTY подменён: витрине нужен не шелл,
+  // а правдоподобный вывод в нижней области. Плагин терминала при этом
+  // настоящий: он сам создаёт вкладку, хост и применяет тему из CSS-токенов.
+  const pty = {
+    async spawn() {
+      /** @type {Array<(chunk: string) => void>} */
+      const data = [];
+      const lines = [
+        '\x1b[38;2;24;231;255mPS C:\\proj>\x1b[0m cargo test --workspace',
+        '\x1b[38;2;107;134;163m   Compiling aroma-core v0.9.3\x1b[0m',
+        '\x1b[38;2;107;134;163m   Compiling aroma-plugins v0.9.3\x1b[0m',
+        '\x1b[38;2;84;255;176m    Finished\x1b[0m test profile [unoptimized + debuginfo] target(s) in 4.21s',
+        '\x1b[38;2;24;231;255m     Running\x1b[0m unittests src\\lib.rs',
+        '',
+        'running 89 tests',
+        'test core::disposable::disposes_once ... \x1b[38;2;84;255;176mok\x1b[0m',
+        'test core::plugin::loads_manifest ... \x1b[38;2;84;255;176mok\x1b[0m',
+        'test core::services::progress_orders ... \x1b[38;2;84;255;176mok\x1b[0m',
+        'test core::layout::docked_slot ... \x1b[38;2;84;255;176mok\x1b[0m',
+        '',
+        '\x1b[38;2;84;255;176mtest result: ok.\x1b[0m 89 passed; 0 failed; 0 ignored',
+        '',
+        '\x1b[38;2;24;231;255mPS C:\\proj>\x1b[0m ',
+      ];
+      const proc = {
+        id: 'pty-showcase',
+        pid: 4242,
+        write: async () => {},
+        resize: async () => {},
+        kill: async () => {},
+        /** @param {(chunk: string) => void} listener */
+        onData(listener: (chunk: string) => void) {
+          data.push(listener);
+          setTimeout(() => {
+            for (const fn of data) fn(lines.join('\r\n'));
+          }, 30);
+          return { dispose() {} };
+        },
+        onExit: () => ({ dispose() {} }),
+        onError: () => ({ dispose() {} }),
+        replay: async () => '',
+        dispose() {},
+      };
+      return proc;
+    },
+    async list() {
+      return [];
+    },
+  };
+  await loadPlugin('terminal', {
+    pty,
+    'vendor.xterm': { Terminal, FitAddon },
+  });
 
   events.emit('explorer:fileOpen', { path: 'C:\\proj\\src\\main.rs', name: 'main.rs' });
   await new Promise((resolve) => setTimeout(resolve, 400));

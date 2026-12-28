@@ -1,20 +1,72 @@
+/*
+ * Базовая тема IDE: «неоновая глубина».
+ *
+ * Палитра выросла из MMO-ленты истории и кибер-панк статусбара: почти чёрный
+ * синий фон, ледяной текст, циановый акцент и магента как второй голос.
+ * Все поверхности и состояния ниже — семантические токены. Ядро не знает
+ * ни одного плагина: плагины и вёрстка просто читают эти переменные, поэтому
+ * смена темы в одном месте меняет весь интерфейс.
+ */
 :root {
-  --ide-bg: #1e1e1e;
-  --ide-fg: #d4d4d4;
-  --ide-fg-muted: #8a8a8a;
-  --ide-border: #2b2b2b;
-  --ide-accent: #0a84ff;
-  --ide-sidebar-bg: #252526;
-  --ide-titlebar-bg: #1a1a1a;
-  --ide-statusbar-bg: #007acc;
-  --ide-overlay-bg: rgba(0, 0, 0, 0.6);
-  --ide-scroll-thumb: rgba(255, 255, 255, 0.18);
-  --ide-scroll-thumb-hover: rgba(255, 255, 255, 0.35);
+  color-scheme: dark;
+
+  /* --- Поверхности --- */
+  --ide-bg: #070b14;
+  --ide-sidebar-bg: #0a1020;
+  --ide-titlebar-bg: #050912;
+  --ide-surface-raised: #0c182a;
+  --ide-overlay-bg: rgba(2, 6, 14, 0.74);
+
+  /* --- Текст --- */
+  --ide-fg: #d8f8ff;
+  --ide-fg-muted: #7f97b3;
+  --ide-fg-dim: #6b86a3;
+  /* Тёмные чернила для надписей на ярком циановом акценте. */
+  --ide-on-accent: #04121d;
+
+  /* --- Линии и акценты --- */
+  --ide-border: #16324a;
+  --ide-border-strong: #23506a;
+  --ide-accent: #18e7ff;
+  --ide-accent-2: #ff3bd4;
+  --ide-info: #7fe9ff;
+  --ide-success: #54ffb0;
+  --ide-warn: #ffc857;
+  --ide-error: #ff6ee0;
+  --ide-danger: #ff4d6d;
+  --ide-danger-solid: #b32646;
+
+  /* --- Полупрозрачные состояния --- */
+  --ide-hover: rgba(24, 231, 255, 0.07);
+  --ide-hover-strong: rgba(24, 231, 255, 0.14);
+  --ide-selection: rgba(24, 231, 255, 0.28);
+  --ide-accent-soft: rgba(24, 231, 255, 0.1);
+  --ide-accent-border: rgba(24, 231, 255, 0.35);
+  --ide-success-soft: rgba(84, 255, 176, 0.12);
+  --ide-success-border: rgba(84, 255, 176, 0.35);
+  --ide-warn-soft: rgba(255, 200, 87, 0.12);
+  --ide-warn-border: rgba(255, 200, 87, 0.35);
+  --ide-error-soft: rgba(255, 110, 224, 0.12);
+  --ide-error-border: rgba(255, 110, 224, 0.35);
+  --ide-danger-soft: rgba(255, 77, 109, 0.12);
+  --ide-danger-border: rgba(255, 77, 109, 0.4);
+  --ide-glow: rgba(24, 231, 255, 0.45);
+  --ide-shadow: rgba(0, 0, 0, 0.55);
+
+  --ide-scroll-thumb: rgba(24, 231, 255, 0.28);
+  --ide-scroll-thumb-hover: rgba(24, 231, 255, 0.55);
+
+  /* --- Типографика и метрика --- */
   --ide-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ide-font-mono: var(--ide-font);
   --ide-font-size: 13px;
   --ide-spacing: 8px;
   --ide-radius: 4px;
   --ide-titlebar-height: 32px;
+
+  /* Запасной фон региона статуса: если плагин статусбара выключен,
+     полоса остаётся частью темы, а не синей полосой VS Code. */
+  --ide-statusbar-bg: #050912;
 }
 
 * {

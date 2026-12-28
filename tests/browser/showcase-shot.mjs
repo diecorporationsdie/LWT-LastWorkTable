@@ -8,7 +8,8 @@
  *   node tests/browser/showcase-shot.mjs
  *
  * Результат: `readme/assets/statusbar.png` (1280×800), `readme/assets/history.png`
- * (нижняя область крупнее — вторая картинка режется по DOM-региону `bottom`).
+ * (нижняя часть IDE: история под проводником слева и терминал в region
+ * `bottom` справа на одной высоте; вторая картинка режется по DOM-регионам).
  *
  * Почему скрипт отдельный, а не в прогоне `test:browser`: снимок — артефакт
  * документации, а не проверка. Если Chrome не установлен, прогон проверок
@@ -91,34 +92,40 @@ async function main() {
     const full = join(outDir, 'statusbar.png');
     await page.screenshot({ path: full });
 
-    // Второй кадр — нижняя область (history + statusbar) крупно.
-    const bottom = await page.evaluate(() => {
-      const el = document.querySelector('.ide-bottom');
-      const rect = el?.getBoundingClientRect();
-      return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+    // Второй кадр — история под проводником (sidebar, dock=bottom) и терминал
+    // в region bottom справа: они должны начинаться на одной высоте.
+    // Кадр берём по двум DOM-регионам, а не по всему окну.
+    const geometry = await page.evaluate(() => {
+      const rectOf = (selector) => {
+        const rect = document.querySelector(selector)?.getBoundingClientRect();
+        return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height, bottom: rect.bottom, right: rect.right } : null;
+      };
+      return {
+        bottom: rectOf('.ide-bottom'),
+        statusbar: rectOf('.ide-statusbar'),
+        history: rectOf('.history-panel'),
+        terminal: rectOf('.terminal-body'),
+        sidebar: rectOf('.ide-sidebar'),
+      };
     });
-    if (bottom) {
-      const statusRect = await page.evaluate(() => {
-        const el = document.querySelector('.ide-statusbar');
-        const rect = el?.getBoundingClientRect();
-        return rect ? { bottom: rect.bottom } : null;
-      });
-      // Полоса во всю ширину окна: снизу виден статусбар целиком (он
-      // занимает всю ширину), сверху — панель истории в регионе bottom.
-      const bottomBar = await page.evaluate(() => {
-        const el = document.querySelector('.ide-bottom');
-        const rect = el?.getBoundingClientRect();
-        return rect ? { top: rect.top } : null;
-      });
-      await page.screenshot({
-        path: join(outDir, 'history.png'),
-        clip: {
-          x: 0,
-          y: Math.max(0, Math.floor(bottomBar?.top ?? bottom.y) - 6),
-          width: 1280,
-          height: Math.min(800, Math.ceil((statusRect?.bottom ?? bottom.y + bottom.height) - (bottomBar?.top ?? bottom.y)) + 6),
-        },
-      });
+    if (geometry.history && geometry.bottom && geometry.statusbar) {
+      // Рамка: левая колонка (история) и правая нижняя область (терминал),
+      // снизу — статусбар во всю ширину.
+      const top = Math.max(0, Math.floor(Math.min(geometry.history.y, geometry.bottom.y)) - 8);
+      const statusBottom = geometry.statusbar.bottom ?? geometry.statusbar.y + geometry.statusbar.height;
+      const height = Math.min(800, Math.ceil(statusBottom - top));
+      const clip = { x: 0, y: top, width: 1280, height };
+      await page.screenshot({ path: join(outDir, 'history.png'), clip });
+
+      // Диагностика для разработчика: геометрия обоих слотов в консоли.
+      console.log(
+        'geometry: history.y=%d bottom.y=%d history.bottom=%d bottom.bottom=%d statusbar.bottom=%d',
+        Math.round(geometry.history.y),
+        Math.round(geometry.bottom.y),
+        Math.round(geometry.history.bottom ?? 0),
+        Math.round(geometry.bottom.bottom ?? 0),
+        Math.round(statusBottom),
+      );
     }
     if (errors.length > 0) console.log('Ошибки страницы:', errors.join('\n'));
     console.log(`Скриншоты: ${full} и ${join(outDir, 'history.png')}`);

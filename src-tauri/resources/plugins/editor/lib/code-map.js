@@ -56,27 +56,27 @@ const MIN_BAR_PX = 1;
  *
  * Переменные `--tok-*` заводит плагин `syntax`. Если они есть, карта
  * совпадает с подсветкой и меняется вместе с темой; если нет (тесты, ранняя
- * загрузка) — работает резервная палитра.
+ * загрузка) — работает резервная палитра той же неоновой темы.
  *
  * @type {Record<string, [string, string]>}
  */
 const TOKEN_COLORS = {
-  comment: ['--tok-comment', '#6a9955'],
-  string: ['--tok-string', '#ce9178'],
-  template: ['--tok-template', '#ce9178'],
-  number: ['--tok-number', '#b5cea8'],
-  keyword: ['--tok-keyword', '#569cd6'],
-  type: ['--tok-type', '#4ec9b0'],
-  namespace: ['--tok-namespace', '#4ec9b0'],
-  function: ['--tok-function', '#dcdcaa'],
-  variable: ['--tok-variable', '#9cdcfe'],
-  property: ['--tok-property', '#9cdcfe'],
-  constant: ['--tok-constant', '#4fc1ff'],
-  tag: ['--tok-tag', '#569cd6'],
-  attribute: ['--tok-attribute', '#9cdcfe'],
-  regexp: ['--tok-regexp', '#d16969'],
-  macro: ['--tok-macro', '#c586c0'],
-  lifetime: ['--tok-lifetime', '#c586c0'],
+  comment: ['--tok-comment', '#6b8aa3'],
+  string: ['--tok-string', '#ffd166'],
+  template: ['--tok-template', '#ffbf75'],
+  number: ['--tok-number', '#ff9f68'],
+  keyword: ['--tok-keyword', '#7fe9ff'],
+  type: ['--tok-type', '#54ffb0'],
+  namespace: ['--tok-namespace', '#63ffb9'],
+  function: ['--tok-function', '#9cc8ff'],
+  variable: ['--tok-variable', '#c2e7ff'],
+  property: ['--tok-property', '#b8e6ff'],
+  constant: ['--tok-constant', '#ff9ae8'],
+  tag: ['--tok-tag', '#ff7aa8'],
+  attribute: ['--tok-attribute', '#ffbf75'],
+  regexp: ['--tok-regexp', '#ff6e8a'],
+  macro: ['--tok-macro', '#c2a4ff'],
+  lifetime: ['--tok-lifetime', '#b7a6ff'],
 };
 
 /**
@@ -107,7 +107,7 @@ const TOKEN_PRIORITY = [
 
 /** Цвет строки без подсветки. */
 /** @type {[string, string]} */
-const DEFAULT_COLOR = ['--tok-plain', '#5a5a5a'];
+const DEFAULT_COLOR = ['--tok-plain', '#445a73'];
 
 export class CodeMap {
   /** @type {HTMLElement} */

@@ -20,6 +20,54 @@
 
 const STORAGE_SHELL = 'shell';
 
+/**
+ * Цвет темы из CSS-переменной документа.
+ *
+ * xterm рисует на canvas и понимает только конкретные цвета, поэтому тему
+ * ему передаём значениями, прочитанными из общих токенов IDE
+ * (`--ide-bg`, `--ide-fg`, `--ide-accent`, `--ide-selection`). Резерв —
+ * та же неоновая палитра, чтобы терминал не мигал серым до применения темы
+ * или в окружении без `getComputedStyle`.
+ *
+ * @param {string} name
+ * @param {string} fallback
+ */
+function themeColor(name, fallback) {
+  try {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return value || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Палитра xterm из токенов темы IDE. */
+function xtermTheme() {
+  return {
+    background: themeColor('--ide-bg', '#070b14'),
+    foreground: themeColor('--ide-fg', '#d8f8ff'),
+    cursor: themeColor('--ide-accent', '#18e7ff'),
+    cursorAccent: themeColor('--ide-bg', '#070b14'),
+    selectionBackground: themeColor('--ide-selection', 'rgba(24, 231, 255, 0.28)'),
+    black: '#0a1020',
+    red: themeColor('--ide-danger', '#ff4d6d'),
+    green: themeColor('--ide-success', '#54ffb0'),
+    yellow: themeColor('--ide-warn', '#ffc857'),
+    blue: themeColor('--tok-function', '#9cc8ff'),
+    magenta: themeColor('--tok-macro', '#c2a4ff'),
+    cyan: themeColor('--ide-info', '#7fe9ff'),
+    white: '#d8f8ff',
+    brightBlack: '#6b86a3',
+    brightRed: '#ff7aa8',
+    brightGreen: '#8dffcf',
+    brightYellow: '#ffe08a',
+    brightBlue: '#b8e6ff',
+    brightMagenta: '#ff9ae8',
+    brightCyan: '#aef6ff',
+    brightWhite: '#f2feff',
+  };
+}
+
 class TerminalSession {
   /** @type {any} */
   #term;
@@ -43,12 +91,7 @@ class TerminalSession {
       cursorBlink: true,
       scrollback: 5000,
       allowProposedApi: true,
-      theme: {
-        background: '#1e1e1e',
-        foreground: '#d4d4d4',
-        cursor: '#0a84ff',
-        selectionBackground: 'rgba(10, 132, 255, 0.35)',
-      },
+      theme: xtermTheme(),
     });
     this.#fit = new FitAddon();
     this.#term.loadAddon(this.#fit);
@@ -194,7 +237,8 @@ export async function activate(ctx) {
   if (!vendor) throw new Error('vendor.xterm service unavailable');
   const { Terminal, FitAddon } = vendor;
 
-  // Терминал занимает весь регион ottom.
+  // Терминал занимает весь регион bottom — единственный и полноценный
+  // владелец нижней области. История событий живёт под проводником в sidebar.
   const slot = await ctx.ui.slot('bottom', { scroll: false, grow: true });
   ctx.subscriptions.add(slot);
   slot.element.replaceChildren();

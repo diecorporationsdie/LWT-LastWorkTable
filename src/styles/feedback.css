@@ -33,11 +33,11 @@
   gap: 10px;
   max-width: 420px;
   padding: 10px 12px;
-  background: var(--ide-sidebar-bg);
-  border: 1px solid var(--ide-border);
+  background: var(--ide-surface-raised);
+  border: 1px solid var(--ide-accent-border);
   border-left: 3px solid var(--ide-accent);
   border-radius: var(--ide-radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px var(--ide-shadow), 0 0 16px rgba(24, 231, 255, 0.12);
   color: var(--ide-fg);
   font-size: 12px;
   line-height: 1.45;
@@ -74,20 +74,20 @@
 }
 
 .ide-toast-close:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--ide-hover-strong);
   color: var(--ide-fg);
 }
 
 .ide-toast-success {
-  border-left-color: #4ec9b0;
+  border-left-color: var(--ide-success);
 }
 
 .ide-toast-warn {
-  border-left-color: #dcdcaa;
+  border-left-color: var(--ide-warn);
 }
 
 .ide-toast-error {
-  border-left-color: #f48771;
+  border-left-color: var(--ide-error);
 }
 
 /* ===== Модальные диалоги ===== */
@@ -129,10 +129,10 @@
   display: flex;
   flex-direction: column;
   padding: 18px 20px 16px;
-  background: var(--ide-sidebar-bg);
-  border: 1px solid var(--ide-border);
+  background: var(--ide-surface-raised);
+  border: 1px solid var(--ide-accent-border);
   border-radius: 8px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 16px 48px var(--ide-shadow), 0 0 28px rgba(24, 231, 255, 0.1);
   color: var(--ide-fg);
 }
 
@@ -179,11 +179,12 @@
 
 .ide-modal-input:focus {
   border-color: var(--ide-accent);
+  box-shadow: 0 0 0 1px var(--ide-accent), 0 0 10px rgba(24, 231, 255, 0.25);
 }
 
 .ide-modal-error {
   margin: 0;
-  color: #f48771;
+  color: var(--ide-danger);
   font-size: 11px;
 }
 
@@ -211,7 +212,8 @@
 }
 
 .ide-modal-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--ide-hover);
+  color: var(--ide-fg);
 }
 
 .ide-modal-btn:focus-visible {
@@ -221,7 +223,8 @@
 .ide-modal-btn.primary {
   background: var(--ide-accent);
   border-color: var(--ide-accent);
-  color: #fff;
+  color: var(--ide-on-accent);
+  font-weight: 600;
 }
 
 .ide-modal-btn.primary:hover {
@@ -229,6 +232,7 @@
 }
 
 .ide-modal-btn.primary.danger {
-  background: #c42b1c;
-  border-color: #c42b1c;
+  background: var(--ide-danger-solid);
+  border-color: var(--ide-danger-solid);
+  color: #fff;
 }

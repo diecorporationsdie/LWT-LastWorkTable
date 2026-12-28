@@ -55,7 +55,7 @@
 .aroma-hotkeys__btn:hover {
   background: var(--ide-accent);
   border-color: var(--ide-accent);
-  color: #fff;
+  color: var(--ide-on-accent);
 }
 
 .aroma-hotkeys__body {
@@ -70,7 +70,7 @@
   align-items: center;
   gap: 10px;
   padding: 6px 0;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.14);
+  border-bottom: 1px solid var(--ide-hover);
 }
 
 .aroma-hotkeys__row:last-child {
@@ -98,7 +98,7 @@
 .aroma-hotkeys__keys:focus {
   outline: none;
   border-color: var(--ide-accent);
-  background: rgba(0, 122, 204, 0.12);
+  background: var(--ide-accent-soft);
 }
 
 .aroma-hotkeys__info {
@@ -139,7 +139,7 @@
 }
 
 .aroma-hotkeys__reset:hover {
-  background: rgba(128, 128, 128, 0.18);
+  background: var(--ide-hover);
   color: var(--ide-fg);
 }
 
@@ -159,11 +159,11 @@
 }
 
 .aroma-hotkeys__foot[data-kind='error'] {
-  color: #f48771;
+  color: var(--ide-danger);
 }
 
 .aroma-hotkeys__foot[data-kind='ok'] {
-  color: #4ec9b0;
+  color: var(--ide-success);
 }
 
 /* --- Модальное окно ------------------------------------------------------ */
@@ -203,6 +203,6 @@
 }
 
 .aroma-hotkeys__close:hover {
-  background: rgba(128, 128, 128, 0.18);
+  background: var(--ide-hover);
   color: var(--ide-fg);
 }

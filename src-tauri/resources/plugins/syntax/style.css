@@ -7,29 +7,31 @@
  */
 
 :root {
-  --tok-comment: #6a9955;
-  --tok-string: #ce9178;
-  --tok-template: #ce9178;
-  --tok-number: #b5cea8;
-  --tok-keyword: #569cd6;
-  --tok-type: #4ec9b0;
-  --tok-namespace: #4ec9b0;
-  --tok-function: #dcdcaa;
-  --tok-variable: #9cdcfe;
-  --tok-property: #9cdcfe;
-  --tok-constant: #4fc1ff;
-  --tok-operator: #d4d4d4;
-  --tok-punctuation: #808080;
-  --tok-tag: #569cd6;
-  --tok-attribute: #9cdcfe;
-  --tok-decorator: #dcdcaa;
-  --tok-regexp: #d16969;
-  --tok-macro: #c586c0;
-  --tok-lifetime: #c586c0;
-  --tok-invalid: #f48771;
+  --tok-comment: #6b8aa3;
+  --tok-string: #ffd166;
+  --tok-template: #ffbf75;
+  --tok-number: #ff9f68;
+  --tok-keyword: #7fe9ff;
+  --tok-type: #54ffb0;
+  --tok-namespace: #63ffb9;
+  --tok-function: #9cc8ff;
+  --tok-variable: #c2e7ff;
+  --tok-property: #b8e6ff;
+  --tok-constant: #ff9ae8;
+  --tok-operator: #d8f8ff;
+  --tok-punctuation: #7b8fb0;
+  --tok-tag: #ff7aa8;
+  --tok-attribute: #ffbf75;
+  --tok-decorator: #ffc857;
+  --tok-regexp: #ff6e8a;
+  --tok-macro: #c2a4ff;
+  --tok-lifetime: #b7a6ff;
+  --tok-invalid: #ff4d6d;
+  /* Цвет строки без подсветки — для мини-карты и как запасной. */
+  --tok-plain: #445a73;
 }
 
-.tok-comment { color: var(--tok-comment); font-style: italic; }
+.tok-comment { color: var(--tok-comment); font-style: italic; opacity: 0.92; }
 .tok-string { color: var(--tok-string); }
 .tok-template { color: var(--tok-template); }
 .tok-number { color: var(--tok-number); }

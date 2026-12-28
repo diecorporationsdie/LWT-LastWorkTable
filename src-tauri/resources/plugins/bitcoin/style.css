@@ -15,7 +15,7 @@
   border: 1px solid var(--ide-border);
   border-radius: var(--ide-radius, 6px);
   background: var(--ide-sidebar-bg);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 20px var(--ide-shadow);
   font-family: var(--ide-font);
   font-size: 11px;
   color: var(--ide-fg);
@@ -84,7 +84,7 @@
 }
 
 .aroma-btc__close:hover {
-  background: rgba(128, 128, 128, 0.2);
+  background: var(--ide-hover);
   color: var(--ide-fg);
 }
 
@@ -95,11 +95,11 @@
 }
 
 .aroma-btc__change[data-trend='up'] {
-  color: #4ec9b0;
+  color: var(--ide-success);
 }
 
 .aroma-btc__change[data-trend='down'] {
-  color: #f48771;
+  color: var(--ide-danger);
 }
 
 .aroma-btc__chart {

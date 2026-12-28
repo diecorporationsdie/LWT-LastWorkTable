@@ -166,7 +166,18 @@ export async function activate(ctx) {
 
     // Заливка под линией: даёт объём без лишних элементов.
     const up = (history.at(-1) ?? 0) >= (history[0] ?? 0);
-    const color = up ? '#4ec9b0' : '#f48771';
+    // Цвета — из общих токенов темы (как у строк истории): canvas не умеет
+    // `var()`, поэтому значение читаем из CSS-переменной документа.
+    const cssVar = (/** @type {string} */ name, /** @type {string} */ fallback) => {
+      try {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const color = up
+      ? cssVar('--ide-success', '#54ffb0')
+      : cssVar('--ide-danger', '#ff4d6d');
 
     context.beginPath();
     context.moveTo(0, yOf(history[0]));
@@ -176,7 +187,7 @@ export async function activate(ctx) {
     context.lineTo(cssWidth, cssHeight);
     context.lineTo(0, cssHeight);
     context.closePath();
-    context.fillStyle = up ? 'rgba(78, 201, 176, 0.16)' : 'rgba(244, 135, 113, 0.16)';
+    context.fillStyle = up ? 'rgba(84, 255, 176, 0.16)' : 'rgba(255, 77, 109, 0.16)';
     context.fill();
 
     // Сама линия.

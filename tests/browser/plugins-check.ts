@@ -241,7 +241,7 @@ async function loadPlugin(
     ui: {
       async slot(
         region: string,
-        options?: { grow?: boolean; position?: string; tier?: string; scroll?: boolean },
+        options?: { grow?: boolean; position?: string; tier?: string; scroll?: boolean; dock?: string },
       ) {
         const element = document.createElement('div');
         // Классы и атрибуты как у настоящего `UiHost.mountSlot`: без них
@@ -251,6 +251,9 @@ async function loadPlugin(
         element.className = 'ide-slot';
         element.dataset.region = region;
         element.dataset.grow = options?.grow ? 'true' : 'false';
+        // `dock: 'bottom'` — как в ядре: прижатие к низу колонки на высоту
+        // нижней области. Без этого проверка истории не увидела бы раскладку.
+        if (options?.dock) element.dataset.dock = options.dock;
         element.dataset.position = options?.position ?? 'relative';
         element.dataset.tier = options?.tier ?? (region === 'overlay' ? 'overlay' : 'normal');
         // Как в ядре: `scroll: false` ставит `overflow: hidden` инлайном.
@@ -1160,8 +1163,10 @@ async function run(): Promise<void> {
       },
     };
     const ctx = await loadPlugin('history', services, events, undefined, { progress, env: { log: 'C:\\logs' } });
-    const slotEl = ctx.ui.slots.find((s) => s.element.dataset.region === 'bottom')?.element;
-    record('история: панель смонтирована в регион bottom', Boolean(slotEl?.querySelector('.history-panel')));
+    const slotEl = ctx.ui.slots.find((s) => s.element.dataset.region === 'sidebar')?.element;
+    record('история: панель смонтирована в регион sidebar', Boolean(slotEl?.querySelector('.history-panel')));
+    record('история: слот пристыкован к низу колонки (dock=bottom)', slotEl?.dataset.dock === 'bottom', slotEl?.dataset.dock ?? 'нет');
+    record('история: регион bottom она больше не занимает', !ctx.ui.slots.some((s) => s.element.dataset.region === 'bottom'));
     record('история: кольцевой счётчик показан', Boolean(slotEl?.querySelector('.history-count')));
     record('история: чипы типов есть', (slotEl?.querySelectorAll('.history-chips--type .history-chip').length ?? 0) >= 6);
 
@@ -1420,7 +1425,96 @@ async function run(): Promise<void> {
     const grown = getComputedStyle(probe).flex;
     record('раскладка: grow растягивает слот', grown.startsWith('1 1'), grown);
 
+    // `dock: 'bottom'` — панель на высоте нижней области, у низа колонки.
+    // Проверяем в настоящей flex-колонке: computed `margin-top: auto`
+    // резолвится в 0px, поэтому смотрим, где панель оказалась.
+    const column = document.createElement('div');
+    column.style.cssText =
+      'display:flex;flex-direction:column;width:260px;height:300px;position:fixed;left:0;top:0;visibility:hidden;' +
+      '--ide-bottom-height:120px;';
+    probe.dataset.grow = 'false';
+    probe.dataset.dock = 'bottom';
+    column.appendChild(probe);
+    document.body.appendChild(column);
+    const docked = getComputedStyle(probe);
+    const dockBox = probe.getBoundingClientRect();
+    const columnBox = column.getBoundingClientRect();
+    record(
+      'раскладка: dock=bottom берёт высоту нижней области',
+      docked.flex.startsWith('0 0') && Math.abs(dockBox.height - 120) <= 1,
+      `flex=${docked.flex} height=${dockBox.height}`,
+    );
+    record(
+      'раскладка: dock=bottom прижат к низу',
+      Math.abs(dockBox.bottom - columnBox.bottom) <= 1,
+      `dock.bottom=${Math.round(dockBox.bottom)} column.bottom=${Math.round(columnBox.bottom)}`,
+    );
+
+    column.remove();
     probe.remove();
+
+    // Сквозная геометрия: rerun актуальной раскладки в sidebar. Собираем
+    // такой же `.ide-shell`, как LayoutManager в IDE, и проверяем, что
+    // растущий слот (проводник) отдаёт низ колонки dock-слоту ровно на
+    // высоту region `bottom`.
+    const shell = document.createElement('div');
+    shell.className = 'ide-shell';
+    shell.style.cssText =
+      'position:fixed;left:0;top:0;width:900px;height:600px;visibility:hidden;' +
+      '--ide-sidebar-width:260px;--ide-bottom-height:200px;--ide-statusbar-height:22px;--ide-titlebar-height:32px;';
+    const regions: Record<string, HTMLElement> = {};
+    for (const [region, className] of [
+      ['sidebar', 'ide-sidebar'],
+      ['main', 'ide-main'],
+      ['bottom', 'ide-bottom'],
+      ['statusbar', 'ide-statusbar'],
+    ] as const) {
+      const el = document.createElement('div');
+      el.className = `ide-region ${className}`;
+      el.dataset.region = region;
+      shell.appendChild(el);
+      regions[region] = el;
+    }
+    const envSlot = document.createElement('div');
+    envSlot.className = 'ide-slot';
+    envSlot.dataset.grow = 'false';
+    envSlot.style.cssText = 'height:34px;flex:0 0 auto;'; // компактная шапка «Окружения»
+    const treeSlot = document.createElement('div');
+    treeSlot.className = 'ide-slot';
+    treeSlot.dataset.grow = 'true';
+    const historySlot = document.createElement('div');
+    historySlot.className = 'ide-slot';
+    historySlot.dataset.grow = 'false';
+    historySlot.dataset.dock = 'bottom';
+    historySlot.style.overflow = 'hidden';
+    const terminalSlot = document.createElement('div');
+    terminalSlot.className = 'ide-slot';
+    terminalSlot.dataset.grow = 'true';
+    terminalSlot.style.overflow = 'hidden';
+    regions.sidebar.append(envSlot, treeSlot, historySlot);
+    regions.bottom.appendChild(terminalSlot);
+    document.body.appendChild(shell);
+
+    const h = historySlot.getBoundingClientRect();
+    const t = terminalSlot.getBoundingClientRect();
+    const b = regions.bottom.getBoundingClientRect();
+    const tree = treeSlot.getBoundingClientRect();
+    record(
+      'раскладка: история в sidebar на одной высоте с терминалом',
+      Math.abs(h.top - t.top) <= 1 && Math.abs(h.height - t.height) <= 1,
+      `history ${Math.round(h.top)}..${Math.round(h.bottom)} (${Math.round(h.height)}), terminal ${Math.round(t.top)}..${Math.round(t.bottom)} (${Math.round(t.height)})`,
+    );
+    record(
+      'раскладка: история над статусбаром и прижата к низу колонки',
+      Math.abs(h.bottom - b.bottom) <= 1,
+      `history.bottom=${Math.round(h.bottom)} bottom.bottom=${Math.round(b.bottom)}`,
+    );
+    record(
+      'раскладка: дерево проводника забирает свободную высоту над историей',
+      tree.height > 200 && Math.abs(tree.bottom - h.top) <= 1,
+      `tree ${Math.round(tree.height)}px, tree.bottom=${Math.round(tree.bottom)} history.top=${Math.round(h.top)}`,
+    );
+    shell.remove();
   } catch (error) {
     record('раскладка: слот не растягивается по умолчанию', false, String(error));
   }

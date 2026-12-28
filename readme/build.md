@@ -135,7 +135,7 @@ cargo clippy --all-targets
 
 ```bash
 npm run test:plugins        # 354 теста (плагины, ядро, инварианты, API-версии, документация)
-npm run test:browser        # 150 проверок в настоящем браузере (9 загрузчик + 122 плагины + 19 редактор)
+npm run test:browser        # 157 проверок в настоящем браузере (9 загрузчик + 129 плагины + 19 редактор)
 ```
 
 `tests/harness.mjs` воспроизводит `PluginContext` целиком и минимальный DOM, поэтому плагин активируется в Node без браузера. Проверяются токенизаторы Rust и JS (включая JSX), редактор, проводник, меню, LSP-клиент (с поддельным языковым сервером) и интеграция с порядком активации.
@@ -161,12 +161,22 @@ WebView2.
 ## Витрина для README
 
 `tests/browser/showcase.ts` собирает настоящие плагины (`explorer`, `syntax`,
-`syntax-rust`, `editor`, `history`, `statusbar`) в раскладке IDE — без мокапа.
-Скриншоты для README снимаются отдельно (после `npm run test:browser:build`):
+`syntax-rust`, `editor`, `terminal`, `history`, `statusbar`) в раскладке IDE —
+без мокапа. Терминал — настоящий xterm.js из `node_modules`; PTY для витрины
+подменён (вывод `cargo test` идёт через `onData` заглушки), но плагин
+терминала и его CSS — те же, что в приложении. История стоит в колонке
+проводника (`sidebar`, `dock: 'bottom'`) на одной высоте с терминалом в
+`bottom`. Скриншоты для README снимаются отдельно (после
+`npm run test:browser:build`):
 
 ```bash
 node tests/browser/showcase-shot.mjs   # readme/assets/statusbar.png и history.png
 ```
+
+`statusbar.png` — весь экран 1280×800; `history.png` — нижняя часть: история
+под проводником слева и терминал в `bottom` справа плюс статусбар. Скрипт
+печатает геометрию слотов (`history.y == bottom.y`, `history.bottom ==
+bottom.bottom`) — если раскладка разъедется, это видно в его выводе.
 
 Страница не входит в обязательный прогон `test:browser`.
 

@@ -13,7 +13,7 @@
 /* Diff: удалённые строки не должны выглядеть как ошибка кода. */
 .aroma-line .tok-invalid {
   text-decoration: none;
-  background: rgba(244, 135, 113, 0.12);
+  background: var(--ide-danger-soft);
 }
 
 /* YAML/TOML: секции и ключи. */

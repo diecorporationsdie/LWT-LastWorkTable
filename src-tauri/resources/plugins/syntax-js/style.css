@@ -5,9 +5,9 @@
  * специфично для JS/TS.
  */
 
-/* Декораторы (`@Component`, `@Injectable`) — как в TS-подсветке VS Code. */
+/* Декораторы (`@Component`, `@Injectable`) — янтарный курсив темы. */
 .tok-decorator {
-  color: #dcdcaa;
+  color: var(--tok-decorator);
   font-style: italic;
 }
 

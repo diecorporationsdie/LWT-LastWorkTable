@@ -1459,7 +1459,9 @@ export async function activate(ctx) {
   // шёл в `core.fs`, где метода нет, и проводник падал при открытии проекта.
   const fsTools = await ctx.services.get('fs.tools');
 
-  const slot = await ctx.ui.slot('sidebar', { scroll: false });
+  // Растущий слот: дерево занимает всю колонку над нижними панелями
+  // (история пристыкована к её низу), а не только свою высоту.
+  const slot = await ctx.ui.slot('sidebar', { scroll: false, grow: true });
   ctx.subscriptions.add(slot);
   slot.element.replaceChildren();
 

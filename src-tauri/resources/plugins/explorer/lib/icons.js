@@ -19,7 +19,7 @@
 /**
  * @typedef {Object} FileIcon
  * @property {string} glyph
- * @property {string} color цвет в CSS-форме
+ * @property {string} color цвет в CSS-форме (осветлён под тёмный фон темы)
  * @property {string} kind короткое имя типа (для `title`)
  */
 
@@ -29,16 +29,16 @@
  * @type {Record<string, FileIcon>}
  */
 const BY_NAME = {
-  'package.json': { glyph: '📦', color: '#cb3837', kind: 'npm' },
-  'package-lock.json': { glyph: '🔒', color: '#8a8a8a', kind: 'lock' },
-  'tsconfig.json': { glyph: '⚙', color: '#3178c6', kind: 'typescript config' },
+  'package.json': { glyph: '📦', color: '#ff8f86', kind: 'npm' },
+  'package-lock.json': { glyph: '🔒', color: '#7f97b3', kind: 'lock' },
+  'tsconfig.json': { glyph: '⚙', color: '#6fb7ff', kind: 'typescript config' },
   'cargo.toml': { glyph: '📦', color: '#dea584', kind: 'cargo' },
-  'cargo.lock': { glyph: '🔒', color: '#8a8a8a', kind: 'lock' },
+  'cargo.lock': { glyph: '🔒', color: '#7f97b3', kind: 'lock' },
   'dockerfile': { glyph: '🐳', color: '#2496ed', kind: 'docker' },
   'makefile': { glyph: '🔨', color: '#6d8086', kind: 'make' },
   '.gitignore': { glyph: '🌿', color: '#f14e32', kind: 'git' },
   '.gitattributes': { glyph: '🌿', color: '#f14e32', kind: 'git' },
-  '.editorconfig': { glyph: '⚙', color: '#8a8a8a', kind: 'editorconfig' },
+  '.editorconfig': { glyph: '⚙', color: '#7f97b3', kind: 'editorconfig' },
   '.env': { glyph: '🔑', color: '#ecd53f', kind: 'env' },
   'license': { glyph: '📜', color: '#d4a72c', kind: 'license' },
   'readme.md': { glyph: '📖', color: '#519aba', kind: 'markdown' },
@@ -53,54 +53,54 @@ const BY_NAME = {
 const BY_EXT = {
   // Языки
   rs: { glyph: '🦀', color: '#dea584', kind: 'Rust' },
-  ts: { glyph: 'TS', color: '#3178c6', kind: 'TypeScript' },
+  ts: { glyph: 'TS', color: '#6fb7ff', kind: 'TypeScript' },
   tsx: { glyph: 'TS', color: '#61dafb', kind: 'TSX' },
   js: { glyph: 'JS', color: '#f1e05a', kind: 'JavaScript' },
   mjs: { glyph: 'JS', color: '#f1e05a', kind: 'JavaScript' },
   cjs: { glyph: 'JS', color: '#f1e05a', kind: 'JavaScript' },
   jsx: { glyph: 'JS', color: '#61dafb', kind: 'JSX' },
   json: { glyph: '{}', color: '#cbcb41', kind: 'JSON' },
-  py: { glyph: '🐍', color: '#3572a5', kind: 'Python' },
-  go: { glyph: 'GO', color: '#00add8', kind: 'Go' },
+  py: { glyph: '🐍', color: '#79b8ff', kind: 'Python' },
+  go: { glyph: 'GO', color: '#5fe0ff', kind: 'Go' },
   java: { glyph: '☕', color: '#b07219', kind: 'Java' },
   kt: { glyph: 'KT', color: '#a97bff', kind: 'Kotlin' },
   swift: { glyph: '🕊', color: '#f05138', kind: 'Swift' },
-  c: { glyph: 'C', color: '#555555', kind: 'C' },
-  h: { glyph: 'H', color: '#555555', kind: 'C header' },
+  c: { glyph: 'C', color: '#9aa7ba', kind: 'C' },
+  h: { glyph: 'H', color: '#9aa7ba', kind: 'C header' },
   cpp: { glyph: 'C+', color: '#f34b7d', kind: 'C++' },
   cc: { glyph: 'C+', color: '#f34b7d', kind: 'C++' },
   hpp: { glyph: 'H+', color: '#f34b7d', kind: 'C++ header' },
-  cs: { glyph: 'C#', color: '#178600', kind: 'C#' },
-  rb: { glyph: '💎', color: '#701516', kind: 'Ruby' },
-  php: { glyph: '🐘', color: '#4f5d95', kind: 'PHP' },
-  lua: { glyph: '🌙', color: '#000080', kind: 'Lua' },
+  cs: { glyph: 'C#', color: '#6fdc8c', kind: 'C#' },
+  rb: { glyph: '💎', color: '#ff7a8a', kind: 'Ruby' },
+  php: { glyph: '🐘', color: '#a9b6ff', kind: 'PHP' },
+  lua: { glyph: '🌙', color: '#7fa7ff', kind: 'Lua' },
   sh: { glyph: '$_', color: '#89e051', kind: 'Shell' },
   bash: { glyph: '$_', color: '#89e051', kind: 'Shell' },
   zsh: { glyph: '$_', color: '#89e051', kind: 'Shell' },
-  ps1: { glyph: 'PS', color: '#012456', kind: 'PowerShell' },
+  ps1: { glyph: 'PS', color: '#7fb3ff', kind: 'PowerShell' },
   sql: { glyph: '🗃', color: '#e38c00', kind: 'SQL' },
 
   // Веб
   html: { glyph: '🌐', color: '#e34c26', kind: 'HTML' },
   htm: { glyph: '🌐', color: '#e34c26', kind: 'HTML' },
-  css: { glyph: '#', color: '#563d7c', kind: 'CSS' },
+  css: { glyph: '#', color: '#c49bff', kind: 'CSS' },
   scss: { glyph: '#', color: '#c6538c', kind: 'SCSS' },
-  less: { glyph: '#', color: '#1d365d', kind: 'Less' },
+  less: { glyph: '#', color: '#9bb7ff', kind: 'Less' },
   svg: { glyph: '🖼', color: '#ffb13b', kind: 'SVG' },
-  xml: { glyph: '📐', color: '#8a8a8a', kind: 'XML' },
+  xml: { glyph: '📐', color: '#7f97b3', kind: 'XML' },
 
   // Данные и конфиги
-  yml: { glyph: '⚙', color: '#cb171e', kind: 'YAML' },
-  yaml: { glyph: '⚙', color: '#cb171e', kind: 'YAML' },
-  toml: { glyph: '⚙', color: '#9c4221', kind: 'TOML' },
-  ini: { glyph: '⚙', color: '#8a8a8a', kind: 'INI' },
+  yml: { glyph: '⚙', color: '#ff7f87', kind: 'YAML' },
+  yaml: { glyph: '⚙', color: '#ff7f87', kind: 'YAML' },
+  toml: { glyph: '⚙', color: '#e8a077', kind: 'TOML' },
+  ini: { glyph: '⚙', color: '#7f97b3', kind: 'INI' },
   env: { glyph: '🔑', color: '#ecd53f', kind: 'env' },
   md: { glyph: '📖', color: '#519aba', kind: 'Markdown' },
   markdown: { glyph: '📖', color: '#519aba', kind: 'Markdown' },
-  txt: { glyph: '📄', color: '#8a8a8a', kind: 'текст' },
-  log: { glyph: '📋', color: '#8a8a8a', kind: 'лог' },
-  diff: { glyph: '±', color: '#8a8a8a', kind: 'diff' },
-  patch: { glyph: '±', color: '#8a8a8a', kind: 'patch' },
+  txt: { glyph: '📄', color: '#7f97b3', kind: 'текст' },
+  log: { glyph: '📋', color: '#7f97b3', kind: 'лог' },
+  diff: { glyph: '±', color: '#7f97b3', kind: 'diff' },
+  patch: { glyph: '±', color: '#7f97b3', kind: 'patch' },
 
   // Медиа
   png: { glyph: '🖼', color: '#a074c4', kind: 'изображение' },
@@ -112,19 +112,19 @@ const BY_EXT = {
   mp3: { glyph: '🎵', color: '#a074c4', kind: 'аудио' },
   wav: { glyph: '🎵', color: '#a074c4', kind: 'аудио' },
   mp4: { glyph: '🎬', color: '#a074c4', kind: 'видео' },
-  pdf: { glyph: '📕', color: '#e5252a', kind: 'PDF' },
+  pdf: { glyph: '📕', color: '#ff8a8a', kind: 'PDF' },
 
   // Архивы и бинарники
-  zip: { glyph: '🗜', color: '#8a8a8a', kind: 'архив' },
-  gz: { glyph: '🗜', color: '#8a8a8a', kind: 'архив' },
-  tar: { glyph: '🗜', color: '#8a8a8a', kind: 'архив' },
-  exe: { glyph: '⚙', color: '#8a8a8a', kind: 'программа' },
-  dll: { glyph: '⚙', color: '#8a8a8a', kind: 'библиотека' },
-  wasm: { glyph: '⚙', color: '#654ff0', kind: 'WebAssembly' },
+  zip: { glyph: '🗜', color: '#7f97b3', kind: 'архив' },
+  gz: { glyph: '🗜', color: '#7f97b3', kind: 'архив' },
+  tar: { glyph: '🗜', color: '#7f97b3', kind: 'архив' },
+  exe: { glyph: '⚙', color: '#7f97b3', kind: 'программа' },
+  dll: { glyph: '⚙', color: '#7f97b3', kind: 'библиотека' },
+  wasm: { glyph: '⚙', color: '#9a8cff', kind: 'WebAssembly' },
 };
 
 /** Иконка по умолчанию. */
-const DEFAULT_FILE = { glyph: '📄', color: '#8a8a8a', kind: 'файл' };
+const DEFAULT_FILE = { glyph: '📄', color: '#7f97b3', kind: 'файл' };
 /** Иконка папки. */
 const FOLDER = { glyph: '📁', color: '#dcb67a', kind: 'папка' };
 /** Иконка открытой папки. */

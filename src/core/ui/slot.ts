@@ -355,6 +355,9 @@ export class DomUiHost implements UiHost {
     const tier = options.tier ?? (region === 'overlay' ? 'overlay' : 'normal');
     const scroll = options.scroll ?? true;
     const grow = options.grow ?? false;
+    // Прижатие к низу колонки имеет смысл только для регионов-колонок;
+    // в statusbar/overlay слоты горизонтальные, и dock там ничего не значит.
+    const dock = region === 'sidebar' || region === 'bottom' || region === 'main' ? options.dock : undefined;
     const zIndex = this.zpool.next(tier);
     const id = `${pluginId}:${region}:${++this.counter}`;
 
@@ -368,6 +371,7 @@ export class DomUiHost implements UiHost {
     // По умолчанию слот не растягивается: панели в sidebar должны идти друг
     // за другом, а не делить высоту поровну.
     element.dataset.grow = grow ? 'true' : 'false';
+    if (dock) element.dataset.dock = dock;
     element.style.zIndex = String(zIndex);
     if (!scroll) element.style.overflow = 'hidden';
     container.appendChild(element);
