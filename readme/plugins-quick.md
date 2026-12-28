@@ -98,6 +98,15 @@ export async function activate(ctx) {
 
   // 10. Окружение
   ctx.log.info(`IDE ${ctx.env.app.version} на ${ctx.env.app.platform}`);
+
+  // 11. Долгая операция — видна в статусбаре и в истории
+  const progress = await ctx.progress.begin('Моя долгая операция');
+  try {
+    await doWork();
+    progress.done();
+  } catch (error) {
+    progress.fail(error);
+  }
 }
 ```
 

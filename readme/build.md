@@ -84,7 +84,8 @@ npm install
 | `npm run plugins:check` | типы встроенных плагинов (`checkJs` + `strict`) |
 | `npm run test:plugins` | тесты плагинов, загрузчика, LSP (Node test runner) |
 | `npm run test:backend` | тесты бэкенда (`cargo test`) |
-| `npm run test:browser` | загрузчик и плагины в настоящем браузере |
+| `npm run test:browser` | собрать и прогнать браузерные проверки: загрузчик, плагины, редактор |
+| `npm run test:browser:serve` | только поднять `vite preview` на `:1422` для ручного смотрения |
 | `npm test` | тесты плагинов + бэкенда |
 | `npm run check` | lint + типы + тесты плагинов (перед коммитом) |
 
@@ -124,7 +125,7 @@ src-tauri/target/release/bundle/nsis/*-setup.exe
 
 ```bash
 cd src-tauri
-cargo test                  # 87 тестов
+cargo test                  # 89 тестов
 cargo clippy --all-targets
 ```
 
@@ -133,8 +134,8 @@ cargo clippy --all-targets
 ## Тесты плагинов
 
 ```bash
-npm run test:plugins        # 305 тестов
-npm run test:browser        # 90 проверок в настоящем браузере (9 загрузчик + 81 плагины)
+npm run test:plugins        # 354 теста (плагины, ядро, инварианты, API-версии, документация)
+npm run test:browser        # 150 проверок в настоящем браузере (9 загрузчик + 122 плагины + 19 редактор)
 ```
 
 `tests/harness.mjs` воспроизводит `PluginContext` целиком и минимальный DOM, поэтому плагин активируется в Node без браузера. Проверяются токенизаторы Rust и JS (включая JSX), редактор, проводник, меню, LSP-клиент (с поддельным языковым сервером) и интеграция с порядком активации.
@@ -142,9 +143,32 @@ npm run test:browser        # 90 проверок в настоящем брау
 **Зачем отдельно браузерные тесты.** `GraphModuleLoader` опирается на `Blob`, `URL.createObjectURL` и динамический `import()` blob-URL — в Node этого нет. `tests/browser/` исполняется в настоящем браузере и проверяет реальный путь загрузки многофайловых плагинов: относительные импорты, `?raw`, `.json`, отвержение голых импортов и циклов, свежий код при перезагрузке. Вторая страница (`plugins.html`) проверяет то, что видит пользователь: панель менеджера плагинов отрисована, canvas снега создан и не перехватывает мышь, панель окружений показывает наборы. Поддельный DOM в Node не разбирает `innerHTML` и не умеет canvas — поэтому эти проверки возможны только здесь.
 
 ```bash
-npm run test:browser:build   # только собрать страницу проверки
-npm run test:browser         # собрать и поднять preview на :1422
+npm run test:browser:build   # только собрать страницы проверки в dist-browser-test/
+npm run test:browser         # собрать, поднять preview на :1422 и открыть в Chrome/Edge
+npm run test:browser:serve   # только preview на :1422 (для ручного просмотра)
 ```
+
+`npm run test:browser` — **автоматический** прогон: `tests/browser/run.mjs`
+сам поднимает `vite preview` (порт 1422, лог — `dist-browser-test/preview.log`),
+открывает `index.html`, `plugins.html`, `editor-scroll.html` в системном
+Chrome/Edge через `playwright-core` (без скачивания браузеров) и падает на
+любом `console.error`, `pageerror` или HTTP ≥ 400. Путь к браузеру — переменная
+`LWT_BROWSER`; если ни Chrome, ни Edge не найдены, прогон честно падает с
+объяснением. Это Chromium, а не WebView2: кадровые замеры редактора сняты с
+флагами `--disable-gpu-vsync --disable-frame-rate-limit` и не являются замером
+WebView2.
+
+## Витрина для README
+
+`tests/browser/showcase.ts` собирает настоящие плагины (`explorer`, `syntax`,
+`syntax-rust`, `editor`, `history`, `statusbar`) в раскладке IDE — без мокапа.
+Скриншоты для README снимаются отдельно (после `npm run test:browser:build`):
+
+```bash
+node tests/browser/showcase-shot.mjs   # readme/assets/statusbar.png и history.png
+```
+
+Страница не входит в обязательный прогон `test:browser`.
 
 ## Где что лежит
 
@@ -176,6 +200,10 @@ await window.__TAURI__.core.invoke('plugins_diagnostics');
 Правка `index.js` подхватывается на лету — перезапуск не нужен. В `tauri dev` дополнительно ищется `./plugins/` рядом с `src-tauri/`.
 
 ## Типовые проблемы
+
+**Редактор тупит на больших файлах.** Раньше подсветка строилась на весь файл и обрезалась на 5000 строках (`MAX_HIGHLIGHT_LINES`), а каждая правка пересобирала разметку всех строк и синхронно пересчитывала мини-карту (rAF-работа ~55.6 мс на 5000 строках). Теперь подсветка, нумерация и диагностика виртуализированы (в DOM — окно вокруг вьюпорта плюс строки выделения), scroll-слушатель один, перерисовка через rAF синхронизирует все слои, мини-карта обновляется отложенно. Подробности — [architecture.md § Виртуализация редактора](architecture.md#виртуализация-редактора), проверка — `tests/browser/editor-scroll-check.ts`.
+
+**Долгая операция «висит» без признаков жизни.** Проверьте, что плагин начал её через `ctx.progress.begin(label)` и закрывает `done()`/`fail(error)`. `statusbar` покажет операцию с лоадером-нянкетом, `history` — строку в ленте. Если плагин выгрузили посреди работы, handle в `ctx.subscriptions` закроет операцию сам.
 
 **Терминал пустой.** Проверь лог: строка `pty '<id>': запущен`. Если процесс завершился мгновенно, вывод всё равно доступен через `pty_replay` — сессия хранит последние ~512 КБ.
 

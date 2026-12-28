@@ -1,6 +1,6 @@
 # Справочник по API плагинов
 
-Версия документа: 0.2.0
+Версия документа: 0.3.0
 Статус API: ранний, возможны ломающие изменения.
 
 Краткое введение — в [plugins-quick.md](plugins-quick.md). Здесь — полный контракт.
@@ -31,7 +31,7 @@
 19. [Окружения проекта](#19-окружения-проекта)
 20. [Интеграция с проводником Windows](#20-интеграция-с-проводником-windows)
 21. [Горячие клавиши](#21-горячие-клавиши)
-22. [История изменений файлов](#22-история-изменений-файлов)
+22. [История изменений файлов и лента событий](#22-история-изменений-файлов)
 23. [Иконки файлов](#23-иконки-файлов)
 24. [Отладка: плагин работает, но не выглядит](#24-отладка-почему-плагин-работает-но-не-выглядит)
 25. [Группы плагинов](#25-группы-плагинов)
@@ -530,6 +530,82 @@ ctx.subscriptions.add(
 
 ---
 
+### 6.10. `ctx.progress` — долгие операции видимы
+
+Всё, что идёт дольше мгновения (установка плагина из архива, перезапуск LSP,
+обновление дерева, поиск по проекту), должно быть видно пользователю. Для этого
+есть шина прогресса: ядро не знает, что за операция, плагин сообщает только
+подпись и исход, а рисуют подписчики (`statusbar`, `history`).
+
+```js
+const handle = await ctx.progress.begin('Установка плагина');
+handle.update(0.5);          // 0…1 или null — «неизвестно»
+try {
+  await install();
+  handle.done();
+} catch (error) {
+  handle.fail(error);        // запись остаётся красной до dismiss()
+}
+```
+
+| Метод | Контракт |
+|---|---|
+| `begin(label)` | `Promise<ProgressHandle>`; запись `running`, `start` в шине, таймер секундомера |
+| `handle.update(p?)` | `p` клампится в 0…1; `null` — сбросить; без аргумента — пульс. NaN игнорируется |
+| `handle.done()` | успешное завершение, `done` в шине, запись удаляется |
+| `handle.fail(error)` | `state: failed`, текст ошибки остаётся до `dismiss`/выгрузки |
+| `handle.dispose()` | то же, что `done()`; идемпотентно |
+| `list()` | `Promise<ProgressInfo[]>` — активные и не снятые ошибки |
+| `onDidChange(listener)` | `Promise<Disposable>`; события `start`/`update`/`done`/`dismiss` |
+| `dismiss(id)` | `Promise<void>`; снимает только `failed` |
+
+Правила:
+
+- **Все методы асинхронные**, handle — `Disposable`. Handle, выданный
+  `ctx.progress.begin`, уже лежит в ваших `ctx.subscriptions`: выгрузка плагина
+  закрывает операцию и не оставляет её висеть в статусбаре;
+- **`failed` не исчезает сам** — это сознательно: ошибка должна быть видна, пока
+  пользователь её не снял кнопкой «×» или `ctx.progress.dismiss(id)`;
+- **подписчики изолированы** и синхронно, и асинхронно: ваш `onDidChange` не
+  должен бросать, но если бросит — остальные и ядро это переживут;
+- `ProgressService` создаёт ядро (`src/core/services/progress.ts`, `src/main.ts`),
+  это не сервис `ctx.services`, а отдельное поле `ctx.progress`;
+- `runWithProgress(progress, owner, label, task, { delayMs })` и
+  `withSearchProgress` (ядро оборачивает им `fs.tools.search`) показывают
+  операцию не раньше порога: быстрый поиск не мигает лоадером.
+
+Пример-потребитель — плагин `statusbar`: `await ctx.progress.onDidChange(...)`
+подписывается, `await ctx.progress.list()` даёт снимок; ошибка рисуется красным и
+снимается кнопкой `ctx.progress.dismiss(id)`. Плагин `history` пишет в ленту строки
+`done` (success) и `failed` (error), но не `start`/`update` — иначе лента
+засоряется секундомером.
+
+### 6.11. `ctx.ui.feedback` и `ctx.ui.theme`
+
+`ctx.ui.feedback: UiFeedback` — тот же слой диалогов, что `notify/confirm/prompt`,
+но по общему контракту `src/core/ui/types.ts`:
+
+```js
+ctx.ui.feedback.notify('Файл сохранён', { level: 'success' });
+const ok = await ctx.ui.feedback.confirm('Удалить?', { danger: true });
+const name = await ctx.ui.feedback.prompt('Имя файла:', { validate: (v) => (v ? null : 'Пусто') });
+```
+
+`ctx.ui.theme: UiTheme` — цвета не хардкодятся:
+
+```js
+const previous = ctx.ui.theme.token('--ide-statusbar-bg'); // "" если не задан
+ctx.ui.theme.setToken('--ide-statusbar-bg', '#070b16');
+// ... в dispose: вернуть предыдущее значение
+ctx.ui.theme.dark; // true в тёмной теме
+```
+
+Плагин, владеющий регионом, задаёт свои токены `--ide-<регион>-*` и возвращает
+прежние значения в `dispose` — его выгрузка не должна оставлять тему изменённой.
+CSS читает их через `var(--ide-statusbar-bg)`. Ядро про «кибер-панк» не знает.
+
+---
+
 ## 7. Сервисы ядра
 
 Сервисы — это доступ к ОС. В отличие от IO и capabilities, они не «между плагинами», а «между плагином и системой».
@@ -949,6 +1025,8 @@ export async function activate(ctx) {
 - [ ] Диалоги — через `ctx.ui.confirm/prompt`, а не свой модальный слой.
 - [ ] Логи — через `ctx.log`, а не `console.log` (в release консоли нет).
 - [ ] Пути — через `ctx.env.platform`, а не своей склейкой строк.
+- [ ] Долгие операции идут через `ctx.progress.begin` (`done`/`fail`), handle — в `ctx.subscriptions`.
+- [ ] Цвета — через токены темы (`ctx.ui.theme`), а не хардкод; при выгрузке токены возвращены.
 - [ ] `npm run plugins:check` проходит без ошибок (`strict` + `checkJs`).
 - [ ] `npm run test:plugins` проходит.
 
@@ -1172,9 +1250,17 @@ await ctx.commands.execute('lsp.setServers', {
 
 | Команда | Что делает |
 |---|---|
-| `lsp.state` | состояние серверов: `{ ready, error }` по языкам |
+| `lsp.state` | снимок состояний `{ ready, status, pid, error? }` по языкам; пишет строку в лог |
+| `lsp.status` | доступность программы: `{ configured, installed, command, found, status, pid, error? }` по языкам |
 | `lsp.available` | какие программы найдены в `PATH` |
-| `lsp.restart` | перезапустить сервер (все или по `languageId`) |
+| `lsp.restart` | перезапустить сервер (все или по `languageId`); идёт через `ctx.progress`, при ошибке — тост |
+
+Статусы сервера: `starting` → `ready` → `stopped` / `error`. Каждый переход
+публикуется событием `lsp:transition` (`{ languageId, from, to, status, pid, error?, message, at }`)
+и `lsp:state`; `lsp.api` версии `1.1.0` публикует PID и статус в `state()`.
+`statusbar` рисует точку статуса по `lsp:state`, `history` — строку по
+`lsp:transition`. Перезапуск без `languageId` останавливает все серверы и
+поднимает их заново по требованию при следующем запросе автодополнения.
 
 Если сервер не установлен — это не ошибка: плагин сообщает об этом, а
 автодополнение продолжает работать по словам.
@@ -1380,6 +1466,91 @@ await ctx.commands.execute('env.activate', 'node-22');
 | `history.undoOperation` | отменить именно файловую операцию |
 | `history.stats` | сколько файлов и шагов в буфере |
 | `history.clear` | очистить историю |
+
+### 22.4. Лента событий IDE — MMO-чат
+
+Тот же плагин `history` теперь показывает и **историю сессии**: панель в регионе
+`bottom` (свой слот, чужие слоты региона не трогаются). Стиль — кибер-панк:
+тёмный фон, неоновая рамка, моноширинный шрифт, появление строки через CSS
+fade-in (при `prefers-reduced-motion` анимация отключена).
+
+![История событий IDE](assets/history.png)
+
+Строки идут снизу вверх, как в MMO-чате; цвет по типу:
+
+| Тип | Цвет | Откуда |
+|---|---|---|
+| `info` | cyan | `lsp:transition` starting/ready/stopped, `ctx.log.info` |
+| `success` | green | `progress.done`, `plugin:activated`, `ctx.log` уровня success |
+| `warn` | amber | `ctx.log.warn` |
+| `error` | magenta | `progress.failed`, `lsp:transition` error, `plugin:failed`, `ctx.log.error` |
+| `debug` | dim | `ctx.log.debug/trace`, старт LSP |
+
+Источники: `ctx.progress.onDidChange` (в ленту пишутся только `done` и `failed`;
+`start`/`update` не засоряют чат секундомером), `ctx.services.get('core.log')`
+→ `onDidLog` (`ctx.log.*` плагинов и ядра), `lsp:transition`, жизненный цикл
+плагинов `plugin:activated/failed/deactivated`. Вкладка `app:log` из Rust идёт в
+`LogService` → `onDidLog`, поэтому история сессии видит и предупреждения бэкенда.
+
+**Кольцевой буфер — 2000 строк.** Старые вытесняются и из памяти, и из DOM:
+источник строк не растёт бесконечно. Счётчик `8 / 2000` виден в шапке панели.
+
+Управление — кнопки в шапке (они же команды):
+
+| Кнопка | Команда | Что делает |
+|---|---|---|
+| `все/info/success/warn/error/debug` | `lifecycle.rows` + `lifecycle.stats` | фильтр по типу |
+| чипы плагинов | — | фильтр по источнику (появляются по мере событий) |
+| `⏸ пауза` / `▶ продолжить` | `lifecycle.pause` | останавливает/возобновляет автоскролл |
+| `⌫ очистить` | `lifecycle.clear` | очищает буфер и DOM |
+| `📄 история сессии` | — | читает хвост лог-файла через `core.fs` **только по нажатию** |
+
+Автоскролл: новые строки прокручивают ленту к низу, пока пользователь не отмотал
+вверх (scroll-слушатель снимает `followTail`) и не включена пауза. Кнопка
+«продолжить» возвращает хвост. «История сессии» берёт `%LOCALAPPDATA%/<id>/logs/
+last-work-table.log` через `ctx.env.dirs().log` и `core.fs.readText`, разбирает
+последние 300 строк формата `время LEVEL [target] message`; без `core.fs` или
+файла показывает предупреждение и не падает.
+
+Изоляция: все подписки (`progress.onDidChange`, `core.log.onDidLog`, шина событий)
+лежат в `ctx.subscriptions` и снимаются при выгрузке плагина; сбой отрисовки
+пишется в лог (свои записи `plugin:history` в ленту не попадают — нет цикла).
+Отрисовка и цвета проверяются в браузере (`tests/browser/plugins-check.ts`),
+формат/буфер/подписки — в `tests/history.test.mjs`.
+
+Почему лента живёт в `history`, а не в отдельном плагине: id `history` уже был
+занят отменой правок, а его тесты и команды (`history.undo`, `history.stats`) —
+публичный контракт. Расширение сохранило старую функциональность; новые команды
+вынесены под префикс `lifecycle.*`, модули — `lib/format.js`, `lib/entries.js`,
+стили — `style.css`.
+
+---
+
+### 22.5. Statusbar — кибер-панк регион статуса
+
+`statusbar` — отдельный плагин, владеющий регионом `statusbar`. Ядро лишь
+раскладывает регионы; цвета, лоадер и разметку задаёт плагин.
+
+![Statusbar: активная операция и ошибка](assets/statusbar.png)
+
+- **Активные операции** из `ctx.progress`: подпись, процент (если `update(p)` дал
+  число), секундомер (`elapsedMs` обновляется сервисом раз в 500 мс) и
+  SVG-лоадер-нянкет с CSS-анимацией `bob/blink` (при `prefers-reduced-motion`
+  анимация отключается).
+- **Ошибки** (`state: failed`) остаются до `ctx.progress.dismiss(id)` или кнопки
+  «×»: красный акцент, тултип с текстом, `data-state="failed"`.
+- **LSP-индикатор** слушает `lsp:state`: приоритет статусов error > starting >
+  ready > stopped, в тултипе — язык, статус, PID и ошибка.
+- **Тема.** Плагин задаёт CSS-переменные `--ide-statusbar-bg/-fg/-accent/-accent-2/
+  -error/-success/-warn/-glow/-glow-2` через `ctx.ui.theme.setToken`; прежние
+  значения сохраняются и возвращаются в `dispose` — выгрузка плагина не
+  оставляет тему изменённой. CSS читает их через `var(--ide-statusbar-...)`.
+
+Это пример двух API сразу: `ctx.ui.slot('statusbar', { scroll: false })` и
+`ctx.progress.onDidChange` (подписка в `ctx.subscriptions`). Проверки —
+`tests/browser/plugins-check.ts` (слот, бренд, токены, SVG-нянкет и анимация,
+процент, done/fail, dismiss, LSP ready/error) и `tests/visibility.test.mjs`
+(операции explorer/LSP действительно появляются в шине и в DOM статусбара).
 
 ---
 

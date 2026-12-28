@@ -50,6 +50,9 @@ export default defineConfig({
         codeMap: 'tests/browser/code-map-demo.html',
         // Редактор на 5000+ строк: прокрутка, canvas-карта, выделение.
         editorScroll: 'tests/browser/editor-scroll.html',
+        // Витрина для README: настоящие плагины в настоящем DOM. Не входит
+        // в обязательный прогон, но собирается и даёт скриншоты без мокапа.
+        showcase: 'tests/browser/showcase.html',
       },
     },
   },
