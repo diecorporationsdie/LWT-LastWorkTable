@@ -24,7 +24,32 @@ import { TextMeasurer } from './measure.js';
  * @typedef {(context: { path: string; value: string; offset: number; line: number; column: number; word: string }) => Promise<CompletionItem[]> | CompletionItem[]} CompletionProvider
  */
 
-const MAX_HIGHLIGHT_LINES = 5000;
+/**
+ * Окно виртуализации: сколько строк сверху и снизу от видимых держим в DOM.
+ *
+ * Раньше подсветка строила по `<div>` на каждую строку файла (и обрывалась на
+ * 5000-й). На 8000-строчном файле нумерация продолжала ехать, а слой
+ * подсветки упирался в свой предел — текст «замерзал», а выделение оставалось
+ * невидимым. Теперь в DOM живёт только окно вокруг вьюпорта.
+ */
+const OVERSCAN_LINES = 8;
+
+/**
+ * Выделенный диапазон — тоже часть окна.
+ *
+ * Небольшое выделение (до стольких строк) держим смонтированным даже вне
+ * вьюпорта: пользователь может выделить его программно и прокрутить файл.
+ * Огромное (Ctrl+A на 10 000 строк) целиком в DOM не кладём — важна видимая
+ * часть, иначе виртуализация теряет смысл.
+ */
+const MAX_SELECTION_MOUNT = 400;
+
+/**
+ * Карта кода — вычислительно дорогой слой: пересчёт сводки на каждую
+ * набранную букву не нужен. Обновляем её после паузы в наборе, чтобы кадр
+ * ввода оставался в бюджете 16 мс.
+ */
+const MAP_REFRESH_DELAY_MS = 80;
 
 /** @param {string} s */
 export function escapeHtml(s) {
@@ -81,7 +106,6 @@ export class EditorView {
   /** @type {Diagnostic[]} */
   #diagnostics = [];
   #renderScheduled = false;
-  #lastLineCount = 0;
   /** @type {(() => void) | null} */
   #onScroll = null;
   /** @type {((e: KeyboardEvent) => void) | null} */
@@ -90,6 +114,25 @@ export class EditorView {
   #completionTimer = null;
   /** @type {CodeMap} */
   #map;
+  /** @type {HTMLElement} */
+  #highlightSizer;
+  /** @type {HTMLElement} */
+  #gutterSizer;
+  /** @type {string[]} */
+  #lines = [];
+  /** @type {number[]} начала строк в тексте (для offset → строка за O(log n)) */
+  #lineStarts = [];
+  #lineHeightPx = 19.5;
+  #paddingTop = 8;
+  /** Ключ смонтированных диапазонов: если не изменился — DOM не трогаем. */
+  #renderedKey = '';
+  #scrollScheduled = false;
+  #disposed = false;
+  #maxCols = 1;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  #mapTimer = null;
+  /** @type {ResizeObserver | null} */
+  #resizeObserver = null;
 
   /**
    * @param {object} options
@@ -114,6 +157,15 @@ export class EditorView {
     this.#highlight = qs(this.#root, '.aroma-highlight');
     this.#diagnosticsLayer = qs(this.#root, '.aroma-diagnostics');
     this.#input = qs(this.#root, '.aroma-input');
+    // Слои прокручиваются программно (у gutter и подсветки нет своего
+    // scroll-слушателя): внутри них только полосы вокруг вьюпорта, а размер
+    // прокрутки задаёт «размерный» контейнер на весь файл.
+    this.#highlightSizer = document.createElement('div');
+    this.#highlightSizer.className = 'aroma-highlight-sizer';
+    this.#highlight.appendChild(this.#highlightSizer);
+    this.#gutterSizer = document.createElement('div');
+    this.#gutterSizer.className = 'aroma-gutter-sizer';
+    this.#gutter.appendChild(this.#gutterSizer);
     this.#measurer.mount(qs(this.#root, '.aroma-scroller'));
     this.#popup.mount(qs(this.#root, '.aroma-scroller'));
     this.#bind();
@@ -180,7 +232,7 @@ export class EditorView {
     const lineHeight = this.#lineHeight();
     const targetScroll = Math.max(0, (target - 1) * lineHeight - this.#input.clientHeight / 2);
     this.#input.scrollTop = targetScroll;
-    this.#syncScroll();
+    this.#syncScrollNow();
     this.#notifyCursor();
     this.focus();
   }
@@ -189,15 +241,33 @@ export class EditorView {
     this.#input.focus();
   }
 
+  /**
+   * Пересчитать метрики вёрстки после монтирования в документ или смены темы.
+   *
+   * В конструкторе `getComputedStyle` для ещё не вставленного в документ поля
+   * может вернуть «нормальные» значения, а не реальные. После `appendChild`
+   * вид вызывает этот метод, чтобы окно виртуализации совпало с темой.
+   */
+  layout() {
+    this.#refreshMetrics();
+    this.#renderedKey = '';
+    this.#syncScrollNow();
+  }
+
   /** Открыть автодополнение принудительно (Ctrl+Space). */
   async triggerCompletion() {
     await this.#requestCompletion(true);
   }
 
   dispose() {
+    this.#disposed = true;
     if (this.#onScroll) this.#input.removeEventListener('scroll', this.#onScroll);
     if (this.#onKeyDown) this.#input.removeEventListener('keydown', this.#onKeyDown);
     if (this.#completionTimer) clearTimeout(this.#completionTimer);
+    if (this.#mapTimer) clearTimeout(this.#mapTimer);
+    this.#mapTimer = null;
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
     this.#popup.dispose();
     this.#measurer.dispose();
     this.#map.dispose();
@@ -256,7 +326,10 @@ export class EditorView {
       }
     });
 
-    this.#onScroll = () => this.#syncScroll();
+    // Единственный scroll-слушатель редактора — на текстовом поле (оно и есть
+    // единственный scroll-контейнер). В одном rAF-тике читаем его scrollTop
+    // и двигаем сразу все слои: подсветку, нумерацию, диагностики и карту.
+    this.#onScroll = () => this.#scheduleScrollSync();
     this.#input.addEventListener('scroll', this.#onScroll);
 
     this.#input.addEventListener('click', () => {
@@ -264,12 +337,29 @@ export class EditorView {
       this.#notifyCursor();
     });
     this.#input.addEventListener('keyup', () => this.#notifyCursor());
-    this.#input.addEventListener('select', () => this.#notifyCursor());
+    this.#input.addEventListener('select', () => {
+      this.#notifyCursor();
+      // Выделение может выйти за видимое окно (Shift+стрелки): окно должно
+      // включить выделенные строки, чтобы выделение не было «невидимым».
+      this.#scheduleScrollSync();
+    });
     // Уход фокуса закрывает попап: иначе он «висит» поверх другой панели.
     this.#input.addEventListener('blur', () => this.#popup.hide());
 
     this.#onKeyDown = (e) => this.#handleKeyDown(e);
     this.#input.addEventListener('keydown', this.#onKeyDown);
+
+    // Изменение размера окна меняет число видимых строк — окно виртуализации
+    // должно догнать новую высоту, иначе внизу останутся пустые строки.
+    if (typeof ResizeObserver !== 'undefined') {
+      this.#resizeObserver = new ResizeObserver(() => {
+        const before = this.#lineHeightPx;
+        this.#refreshMetrics();
+        if (before !== this.#lineHeightPx) this.#renderedKey = '';
+        this.#scheduleScrollSync();
+      });
+      this.#resizeObserver.observe(this.#input);
+    }
   }
 
   /** @param {KeyboardEvent} e */
@@ -440,12 +530,39 @@ export class EditorView {
     return fontSize * 1.5;
   }
 
-  #syncScroll() {
-    this.#highlight.scrollTop = this.#input.scrollTop;
-    this.#highlight.scrollLeft = this.#input.scrollLeft;
-    this.#gutter.scrollTop = this.#input.scrollTop;
-    this.#diagnosticsLayer.scrollTop = this.#input.scrollTop;
-    this.#diagnosticsLayer.scrollLeft = this.#input.scrollLeft;
+  /** @returns {void} */
+  #refreshMetrics() {
+    const computed = getComputedStyle(this.#input);
+    this.#lineHeightPx = this.#lineHeight();
+    this.#paddingTop = Number.parseFloat(computed.paddingTop ?? '') || 8;
+  }
+
+  #scheduleScrollSync() {
+    if (this.#scrollScheduled || this.#disposed) return;
+    this.#scrollScheduled = true;
+    requestAnimationFrame(() => {
+      this.#scrollScheduled = false;
+      if (!this.#disposed) this.#syncScrollNow();
+    });
+  }
+
+  /**
+   * Один тик синхронизации: читаем scrollTop/scrollLeft поля ввода один раз
+   * и применяем ко всем слоям. Никаких независимых scroll-слушателей у
+   * gutter или подсветки нет.
+   */
+  #syncScrollNow() {
+    const input = this.#input;
+    const scrollTop = Number(input.scrollTop) || 0;
+    const scrollLeft = Number(input.scrollLeft) || 0;
+    // Сначала (пере)рисовываем окно под текущую позицию: высота слоёв должна
+    // совпадать с полем ввода до установки scrollTop.
+    this.#renderWindow();
+    this.#highlight.scrollTop = scrollTop;
+    this.#highlight.scrollLeft = scrollLeft;
+    this.#gutter.scrollTop = scrollTop;
+    this.#diagnosticsLayer.scrollTop = scrollTop;
+    this.#diagnosticsLayer.scrollLeft = scrollLeft;
     // Попап привязан к координатам текста: при прокрутке он уехал бы.
     if (this.#popup.visible) this.#popup.hide();
     this.#syncMapViewport();
@@ -459,14 +576,14 @@ export class EditorView {
    * файла — иначе он выглядел бы одинаково в файле на 20 и на 2000 строк.
    */
   #syncMapViewport() {
-    const total = this.#input.scrollHeight;
-    const view = this.#input.clientHeight;
+    const total = Number(this.#input.scrollHeight) || 0;
+    const view = Number(this.#input.clientHeight) || 0;
     if (total <= 0) {
       this.#map.setViewport(0, 1);
       return;
     }
     const max = Math.max(1, total - view);
-    this.#map.setViewport(this.#input.scrollTop / max, Math.min(1, view / total));
+    this.#map.setViewport((Number(this.#input.scrollTop) || 0) / max, Math.min(1, view / total));
   }
 
   /**
@@ -477,14 +594,14 @@ export class EditorView {
    * @param {number} fraction 0…1
    */
   #scrollToFraction(fraction) {
-    const total = this.#input.scrollHeight;
-    const view = this.#input.clientHeight;
+    const total = Number(this.#input.scrollHeight) || 0;
+    const view = Number(this.#input.clientHeight) || 0;
     const max = Math.max(0, total - view);
     // Центр окна на доле `fraction`: сам `scrollTop` — это его верх, поэтому
     // вычитаем половину видимой части.
     const target = fraction * total - view / 2;
     this.#input.scrollTop = Math.min(max, Math.max(0, target));
-    this.#syncScroll();
+    this.#syncScrollNow();
     this.focus();
   }
 
@@ -502,30 +619,166 @@ export class EditorView {
       this.#syntaxDoc.setText(value, fromLine ?? Math.max(0, this.cursor.line - 2));
     }
 
-    // Подсветка: каждая строка — отдельный `<div>`, чтобы не ломать разметку
-    // на переносах и не собирать один огромный innerHTML.
-    const limit = Math.min(lines.length, MAX_HIGHLIGHT_LINES);
-    const parts = new Array(limit);
-    for (let i = 0; i < limit; i++) {
-      const html = this.#syntaxDoc ? this.#syntaxDoc.htmlOf(i) : escapeHtml(lines[i]);
-      parts[i] = `<div class="aroma-line">${html || '&#8203;'}</div>`;
+    this.#lines = lines;
+    this.#lineStarts = new Array(lines.length);
+    let maxCols = 1;
+    let offset = 0;
+    for (let i = 0; i < lines.length; i++) {
+      this.#lineStarts[i] = offset;
+      const line = lines[i];
+      offset += line.length + 1;
+      if (line.length > maxCols) {
+        // Табы занимают до двух колонок — для ширины горизонтальной
+        // прокрутки важна именно число колонок, а не длина строки.
+        let cols = 0;
+        for (let j = 0; j < line.length; j++) {
+          cols += line[j] === '\t' ? 2 - (cols % 2) : 1;
+        }
+        if (cols > maxCols) maxCols = cols;
+      }
     }
-    if (lines.length > limit) {
-      parts.push(
-        `<div class="aroma-line aroma-line-cut">… ещё ${lines.length - limit} строк (подсветка отключена)</div>`,
-      );
-    }
-    this.#highlight.innerHTML = parts.join('');
-
-    // Карта показывает весь файл, а не только подсвеченный предел: в длинном
-    // файле она обязана отражать и то, что в редакторе не подсвечено.
-    this.#map.setContent(value, this.#syntaxDoc);
-
-    this.#renderGutter(lines.length);
-    this.#syncScroll();
+    this.#maxCols = maxCols;
+    this.#refreshMetrics();
+    // Текст изменился — окно нужно перерисовать даже при том же диапазоне.
+    this.#renderedKey = '';
+    this.#syncScrollNow();
+    this.#scheduleMapRefresh();
     // Диагностики привязаны к строкам: после изменения текста их позиции
     // могли сместиться.
     if (this.#diagnostics.length > 0) this.#renderDiagnostics();
+  }
+
+  /**
+   * Обновить карту после паузы в наборе (см. MAP_REFRESH_DELAY_MS).
+   *
+   * Карта — сводка по всему файлу: токены всех строк. Считать её в кадре
+   * набора — значит платить десятки миллисекунд за каждый символ. Отложенный
+   * пересчёт не мешает вводу и всё равно догоняет текст.
+   */
+  #scheduleMapRefresh() {
+    if (this.#mapTimer) clearTimeout(this.#mapTimer);
+    this.#mapTimer = setTimeout(() => {
+      this.#mapTimer = null;
+      if (!this.#disposed) this.#map.setContent(this.#input.value, this.#syntaxDoc);
+    }, MAP_REFRESH_DELAY_MS);
+  }
+
+  /**
+   * Номер строки (0-based) для смещения в тексте. Бинарный поиск по началам
+   * строк: не режем `value.slice(0, offset)` на каждом scroll-тике.
+   * @param {number} at
+   */
+  #lineAt(at) {
+    const starts = this.#lineStarts;
+    if (starts.length === 0) return 0;
+    const offset = Math.max(0, Math.min(at, this.#input.value.length));
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /**
+   * Диапазон строк выделения (0-based, `end` — exclusive). `null`, если
+   * выделения нет.
+   */
+  #selectionLines() {
+    const input = this.#input;
+    const start = Number(input.selectionStart) || 0;
+    const end = Number(input.selectionEnd) || 0;
+    if (end <= start) return null;
+    const first = this.#lineAt(start);
+    const last = this.#lineAt(end - 1) + 1;
+    return { start: first, end: Math.max(first + 1, last) };
+  }
+
+  /**
+   * Диапазоны строк, которые сейчас должны быть в DOM:
+   *  - окно вокруг вьюпорта (с запасом OVERSCAN_LINES);
+   *  - небольшое выделение целиком (до MAX_SELECTION_MOUNT строк), даже если
+   *    оно вне вьюпорта.
+   *
+   * @returns {Array<{ start: number; end: number }>}
+   */
+  #mountedBands() {
+    const total = this.#lines.length;
+    if (total === 0) return [];
+    const lh = this.#lineHeightPx;
+    const pad = this.#paddingTop;
+    const scrollTop = Number(this.#input.scrollTop) || 0;
+    const height = Number(this.#input.clientHeight) || lh * 24;
+    const firstVisible = Math.max(0, Math.min(total - 1, Math.floor(Math.max(0, scrollTop - pad) / lh)));
+    const visibleCount = Math.max(1, Math.ceil(height / lh));
+    /** @type {Array<{ start: number; end: number }>} */
+    const bands = [
+      {
+        start: Math.max(0, firstVisible - OVERSCAN_LINES),
+        end: Math.min(total, firstVisible + visibleCount + OVERSCAN_LINES + 1),
+      },
+    ];
+    const selection = this.#selectionLines();
+    if (selection && selection.end - selection.start <= MAX_SELECTION_MOUNT) {
+      bands.push({
+        start: Math.max(0, Math.min(total - 1, selection.start)),
+        end: Math.min(total, selection.end),
+      });
+    }
+    // Слить пересекающиеся/соседние диапазоны, чтобы не дублировать строки.
+    bands.sort((a, b) => a.start - b.start);
+    /** @type {Array<{ start: number; end: number }>} */
+    const merged = [];
+    for (const band of bands) {
+      if (band.end <= band.start) continue;
+      const last = merged[merged.length - 1];
+      if (last && band.start <= last.end) last.end = Math.max(last.end, band.end);
+      else merged.push({ ...band });
+    }
+    return merged;
+  }
+
+  /**
+   * Перерисовать только окно вокруг вьюпорта. Размер прокрутки задают
+   * «размерные» контейнеры на весь файл; внутри — полосы строк с абсолютным
+   * `top = start * lineHeight`. Поэтому scrollTop подсветки и нумерации
+   * равен scrollTop поля ввода на любой строке, включая файлы > 5000 строк.
+   */
+  #renderWindow() {
+    const lines = this.#lines;
+    const total = lines.length;
+    const lh = this.#lineHeightPx;
+    const bands = this.#mountedBands();
+    const key = `${total}:${lh}:${bands.map((b) => `${b.start}-${b.end}`).join(',')}`;
+    if (key === this.#renderedKey) return;
+    this.#renderedKey = key;
+
+    const totalPx = `${total * lh}px`;
+    this.#highlightSizer.style.height = totalPx;
+    // Ширина «размерного» контейнера: самая длинная строка в колонках. Без неё
+    // горизонтальная прокрутка подсветки ограничилась бы шириной окна, а поле
+    // ввода уехало бы вбок одно.
+    this.#highlightSizer.style.width = `${this.#maxCols}ch`;
+    this.#gutterSizer.style.height = totalPx;
+
+    const html = [];
+    const gutterHtml = [];
+    for (const band of bands) {
+      const top = band.start * lh;
+      html.push(`<div class="aroma-highlight-band" style="top:${top}px">`);
+      gutterHtml.push(`<div class="aroma-gutter-band" style="top:${top}px">`);
+      for (let i = band.start; i < band.end; i++) {
+        const content = this.#syntaxDoc ? this.#syntaxDoc.htmlOf(i) : escapeHtml(lines[i]);
+        html.push(`<div class="aroma-line">${content || '&#8203;'}</div>`);
+        gutterHtml.push(`<div class="aroma-line-no">${i + 1}</div>`);
+      }
+      html.push('</div>');
+      gutterHtml.push('</div>');
+    }
+    this.#highlightSizer.innerHTML = html.join('');
+    this.#gutterSizer.innerHTML = gutterHtml.join('');
   }
 
   /**
@@ -536,8 +789,7 @@ export class EditorView {
    * вставкой `<span>` нельзя — слой подсветки общий с текстом.
    */
   #renderDiagnostics() {
-    const value = this.#input.value;
-    const lines = value.split('\n');
+    const lines = this.#lines.length ? this.#lines : this.#input.value.split('\n');
     const lineHeight = this.#lineHeight();
     const computed = getComputedStyle(this.#input);
     const paddingTop = Number.parseFloat(computed.paddingTop) || 0;
@@ -566,17 +818,9 @@ export class EditorView {
     }
 
     this.#diagnosticsLayer.replaceChildren(fragment);
-    this.#diagnosticsLayer.scrollTop = this.#input.scrollTop;
-    this.#diagnosticsLayer.scrollLeft = this.#input.scrollLeft;
-  }
-
-  /** @param {number} count */
-  #renderGutter(count) {
-    if (count === this.#lastLineCount) return;
-    this.#lastLineCount = count;
-    const parts = new Array(count);
-    for (let i = 1; i <= count; i++) parts[i - 1] = `<div class="aroma-line-no">${i}</div>`;
-    this.#gutter.innerHTML = parts.join('');
+    // Замена детей сбрасывает scrollTop — возвращаем синхронизацию.
+    this.#diagnosticsLayer.scrollTop = Number(this.#input.scrollTop) || 0;
+    this.#diagnosticsLayer.scrollLeft = Number(this.#input.scrollLeft) || 0;
   }
 
   /**

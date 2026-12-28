@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <title>Проверка редактора: прокрутка и выделение</title>
+    <style>
+      html,
+      body {
+        height: auto;
+        min-height: 100%;
+        overflow: visible;
+      }
+
+      body {
+        font-family: ui-monospace, Consolas, monospace;
+        background: #1e1e1e;
+        color: #d4d4d4;
+        padding: 16px;
+        font-size: 13px;
+      }
+
+      #stage {
+        position: relative;
+        width: 1000px;
+        height: 600px;
+      }
+
+      #results {
+        margin-top: 24px;
+      }
+
+      #results ul {
+        list-style: none;
+        padding: 0;
+        line-height: 1.7;
+      }
+
+      .ok {
+        color: #4ec9b0;
+      }
+
+      .fail {
+        color: #f48771;
+      }
+
+      .detail {
+        color: #808080;
+      }
+
+      h1 {
+        font-size: 15px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Редактор: 5000 строк, прокрутка, canvas-миникарта и выделение</h1>
+    <div id="stage"></div>
+    <div id="results">запуск…</div>
+    <script type="module" src="./editor-scroll-check.ts"></script>
+  </body>
+</html>

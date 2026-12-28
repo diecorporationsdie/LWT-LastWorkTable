@@ -591,6 +591,9 @@ export class EditorWorkspace {
     this.#view.setCompletionProvider((context) => this.#complete(context));
     this.#view.setDiagnostics(this.#diagnostics.get(path) ?? []);
     this.#host.appendChild(this.#view.element);
+    // Метрики (line-height, padding) считаются по реально смонтированному
+    // полю: в конструкторе вид ещё не в документе, и тема может не примениться.
+    this.#view.layout();
     this.#view.focus();
     this.#emitStatus();
   }

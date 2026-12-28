@@ -272,13 +272,39 @@
   color: var(--ide-fg);
 }
 
-.aroma-line {
-  min-height: 1.5em;
+/*
+ * Виртуализация: в DOM только окно строк вокруг вьюпорта.
+ *
+ * Размер прокрутки задаёт «размерный» контейнер на весь файл (высота =
+ * число строк × line-height). Внутри него полосы строк абсолютно
+ * позиционированы по top = startLine × line-height. Поэтому scrollTop
+ * подсветки, нумерации и поля ввода совпадает до пикселя на любом файле,
+ * а число узлов не зависит от длины файла.
+ */
+.aroma-highlight-sizer {
+  position: relative;
+  min-height: 100%;
 }
 
-.aroma-line-cut {
-  color: var(--ide-fg-muted);
-  font-style: italic;
+.aroma-highlight-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.aroma-gutter-sizer {
+  position: relative;
+}
+
+.aroma-gutter-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+.aroma-line {
+  min-height: 1.5em;
 }
 
 .aroma-input {

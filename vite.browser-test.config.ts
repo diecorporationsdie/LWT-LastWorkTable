@@ -48,6 +48,8 @@ export default defineConfig({
         // Визуальная страница карты кода: рядом с кодом её нужно увидеть
         // глазами, а скриншот отчёта проверок этого не показывает.
         codeMap: 'tests/browser/code-map-demo.html',
+        // Редактор на 5000+ строк: прокрутка, canvas-карта, выделение.
+        editorScroll: 'tests/browser/editor-scroll.html',
       },
     },
   },
