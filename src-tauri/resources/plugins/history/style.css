@@ -1,0 +1,233 @@
+/*
+ * История событий — кибер-панк MMO-чат.
+ *
+ * Панель живёт в регионе `bottom` (отдельный слот, чужие слоты не трогаются).
+ * Тёмный фон, неоновая рамка, моноширинный шрифт, строки «пролетают» с
+ * fade-in. Цвета — через токены IDE с неоновыми акцентами.
+ */
+
+.history-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 140px;
+  max-height: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: linear-gradient(180deg, #070b14 0%, #0a1020 60%, #08101c 100%);
+  border-top: 1px solid rgba(24, 231, 255, 0.35);
+  border-bottom: 1px solid rgba(255, 59, 212, 0.3);
+  box-shadow: inset 0 0 24px rgba(24, 231, 255, 0.06);
+  color: #d8f8ff;
+  font-family: var(--ide-font, ui-monospace, Consolas, monospace);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid rgba(24, 231, 255, 0.2);
+  background: rgba(5, 9, 18, 0.85);
+}
+
+.history-title {
+  flex: 0 0 auto;
+  color: #18e7ff;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 8px rgba(24, 231, 255, 0.55);
+  margin-right: 4px;
+}
+
+.history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.history-chip {
+  padding: 2px 7px;
+  border: 1px solid rgba(24, 231, 255, 0.28);
+  border-radius: 999px;
+  background: transparent;
+  color: #8fc7d8;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.history-chip:hover {
+  border-color: rgba(24, 231, 255, 0.65);
+  color: #d8f8ff;
+}
+
+.history-chip--active {
+  border-color: #18e7ff;
+  background: rgba(24, 231, 255, 0.14);
+  color: #d8f8ff;
+  box-shadow: 0 0 8px rgba(24, 231, 255, 0.25);
+}
+
+.history-chips--type .history-chip[data-type="success"].history-chip--active {
+  border-color: #54ffb0;
+  background: rgba(84, 255, 176, 0.12);
+  color: #54ffb0;
+}
+
+.history-chips--type .history-chip[data-type="warn"].history-chip--active {
+  border-color: #ffc857;
+  background: rgba(255, 200, 87, 0.12);
+  color: #ffc857;
+}
+
+.history-chips--type .history-chip[data-type="error"].history-chip--active {
+  border-color: #ff3bd4;
+  background: rgba(255, 59, 212, 0.14);
+  color: #ff6ee0;
+}
+
+.history-chips--type .history-chip[data-type="debug"].history-chip--active {
+  border-color: #7a8aa6;
+  background: rgba(122, 138, 166, 0.14);
+  color: #b9c6db;
+}
+
+.history-btn {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 59, 212, 0.4);
+  border-radius: 3px;
+  background: rgba(255, 59, 212, 0.08);
+  color: #ff8ae4;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.history-btn:hover {
+  border-color: #ff3bd4;
+  box-shadow: 0 0 8px rgba(255, 59, 212, 0.35);
+  color: #ffd0f5;
+}
+
+.history-btn--paused {
+  border-color: #ffc857;
+  color: #ffc857;
+  background: rgba(255, 200, 87, 0.12);
+  box-shadow: 0 0 8px rgba(255, 200, 87, 0.35);
+}
+
+.history-count {
+  margin-left: auto;
+  color: #6d7f99;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* ===== Лента ===== */
+
+.history-feed {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(24, 231, 255, 0.35) transparent;
+}
+
+.history-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 1px 4px;
+  line-height: 1.5;
+  border-left: 2px solid transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Новая строка «пролетает»: CSS-анимация, не тяжёлый JS. */
+.history-row--fresh {
+  animation: history-row-enter 220ms ease-out both;
+}
+
+@keyframes history-row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .history-row--fresh {
+    animation: none;
+  }
+}
+
+.history-row__time {
+  flex: 0 0 auto;
+  color: #5f738f;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-row__plugin {
+  flex: 0 0 auto;
+  color: #7b8fb0;
+  font-size: 11px;
+}
+
+.history-row__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Цветовой хайлайт по типу события. */
+.history-row--info {
+  color: #7fe9ff;
+  border-left-color: rgba(24, 231, 255, 0.55);
+  text-shadow: 0 0 5px rgba(24, 231, 255, 0.25);
+}
+
+.history-row--success {
+  color: #63ffb9;
+  border-left-color: rgba(84, 255, 176, 0.6);
+  text-shadow: 0 0 5px rgba(84, 255, 176, 0.25);
+}
+
+.history-row--warn {
+  color: #ffc857;
+  border-left-color: rgba(255, 200, 87, 0.65);
+  text-shadow: 0 0 5px rgba(255, 200, 87, 0.25);
+}
+
+.history-row--error {
+  color: #ff6ee0;
+  border-left-color: rgba(255, 59, 212, 0.75);
+  background: rgba(255, 59, 212, 0.05);
+  text-shadow: 0 0 6px rgba(255, 59, 212, 0.35);
+}
+
+.history-row--debug {
+  color: #7a8aa6;
+  border-left-color: rgba(122, 138, 166, 0.35);
+}

@@ -159,6 +159,8 @@ async function loadPlugin(
     progress?: ProgressService;
     /** Тема: настоящие CSS-переменные на `<html>`, как `DomTheme` ядра. */
     theme?: { dark: boolean; token(name: string): string; setToken(name: string, value: string): void };
+    /** `env.dirs()`: history читает лог сессии только по кнопке. */
+    env?: Record<string, unknown>;
   },
 ): Promise<TestContext> {
   // `publicDir` копирует содержимое `resources/plugins` в корень сборки,
@@ -336,7 +338,7 @@ async function loadPlugin(
     capabilities: capabilities ?? makeCapabilities(),
     subscriptions: { add: () => ({ dispose() {} }), size: 0 },
     log: { info() {}, warn() {}, error() {}, debug() {} },
-    env: { dirs: async () => ({}), app: { version: 'test' } },
+    env: { dirs: async () => options?.env ?? {}, app: { version: 'test', logDir: null } },
   };
 
   await (module as { activate?: (c: unknown) => Promise<void> }).activate?.(ctx);
@@ -1127,6 +1129,135 @@ async function run(): Promise<void> {
     progress.dispose();
   } catch (error) {
     record('статусбар: плагин активирован', false, String(error));
+  }
+
+  // --- History: MMO-чат событий (кибер-панк) ---------------------------------
+
+  try {
+    const progress = new ProgressService();
+    const events = makeEvents();
+    // Поддельный LogService ядра: history подписывается на onDidLog.
+    let logListener: ((record: unknown) => void) | null = null;
+    let logDisposed = false;
+    // Лог-файл читается ТОЛЬКО по кнопке «история сессии»: считаем вызовы.
+    const fsReads: string[] = [];
+    const services = {
+      'core.log': {
+        onDidLog(listener: (record: unknown) => void) {
+          logListener = listener;
+          return { dispose: () => { logDisposed = true; logListener = null; } };
+        },
+      },
+      'core.fs': {
+        async readText(path: string) {
+          fsReads.push(path);
+          return {
+            content:
+              '2026-12-28T10:00:00.123 INFO  [aroma::lsp] сервер запущен\n' +
+              '2026-12-28T10:00:01.000 ERROR [aroma::fs] диск недоступен',
+          };
+        },
+      },
+    };
+    const ctx = await loadPlugin('history', services, events, undefined, { progress, env: { log: 'C:\\logs' } });
+    const slotEl = ctx.ui.slots.find((s) => s.element.dataset.region === 'bottom')?.element;
+    record('история: панель смонтирована в регион bottom', Boolean(slotEl?.querySelector('.history-panel')));
+    record('история: кольцевой счётчик показан', Boolean(slotEl?.querySelector('.history-count')));
+    record('история: чипы типов есть', (slotEl?.querySelectorAll('.history-chips--type .history-chip').length ?? 0) >= 6);
+
+    // События разных типов: info/success/warn/error/debug.
+    events.emit('app:log', { level: 'info', target: 'plugin:test', message: 'информация' });
+    events.emit('app:log', { level: 'warn', target: 'plugin:test', message: 'предупреждение' });
+    events.emit('app:log', { level: 'error', target: 'plugin:test', message: 'ошибка' });
+    events.emit('app:log', { level: 'debug', target: 'plugin:test', message: 'отладка' });
+    const okHandle = await ctx.progressApi.begin('Успешная операция');
+    okHandle.done();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const rows = slotEl?.querySelectorAll<HTMLElement>('.history-row') ?? [];
+    const byType = (type: string) => [...rows].filter((r) => r.dataset.type === type);
+    record('история: info-строка есть', byType('info').length >= 1);
+    record('история: warn-строка есть', byType('warn').length >= 1);
+    record('история: error-строка есть', byType('error').length >= 1);
+    record('история: debug-строка есть', byType('debug').length >= 1);
+    record('история: success из progress.done есть', byType('success').length >= 1);
+    const colors = new Set(
+      ['info', 'success', 'warn', 'error', 'debug'].map((type) => {
+        const el = slotEl?.querySelector<HTMLElement>(`.history-row--${type}`);
+        return el ? getComputedStyle(el).color : '';
+      }),
+    );
+    record('история: цвета типов различаются', colors.size === 5, [...colors].join(' | '));
+    const neon = slotEl?.querySelector<HTMLElement>('.history-row--info');
+    record('история: неоновый цвет info — cyan', Boolean(neon && getComputedStyle(neon).color.includes('rgb(127, 233, 255)')), neon ? getComputedStyle(neon).color : 'нет');
+
+    // Автоскролл: лента у нижней строки после новых событий.
+    const feed = slotEl?.querySelector<HTMLElement>('.history-feed');
+    if (feed) feed.style.maxHeight = '80px';
+    for (let i = 0; i < 25; i++) events.emit('app:log', { level: 'info', target: 'plugin:масс', message: `строка ${i}` });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const atBottom = feed ? feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 24 : false;
+    record('история: автоскролл к последней строке', atBottom, feed ? `scrollTop=${feed.scrollTop} scrollHeight=${feed.scrollHeight} clientHeight=${feed.clientHeight}` : 'нет ленты');
+
+    // Пауза останавливает автоскролл: отматываем вверх и добавляем строки.
+    const pauseBtn = slotEl?.querySelector<HTMLElement>('[data-action="pause"]');
+    pauseBtn?.click();
+    record('история: пауза помечена на кнопке', Boolean(pauseBtn?.classList.contains('history-btn--paused')));
+    if (feed) feed.scrollTop = 0;
+    const beforePausedScroll = feed?.scrollTop ?? 0;
+    for (let i = 0; i < 5; i++) events.emit('app:log', { level: 'info', target: 'plugin:масс', message: `пауза ${i}` });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    record('история: пауза остановила автоскролл', Math.abs((feed?.scrollTop ?? 0) - beforePausedScroll) <= 1, `${beforePausedScroll} → ${feed?.scrollTop}`);
+    pauseBtn?.click();
+
+    // Фильтр по типу: только warn-строки.
+    const warnChip = slotEl?.querySelector<HTMLElement>('.history-chips--type [data-type="warn"]');
+    warnChip?.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const visibleTypes = new Set([...(slotEl?.querySelectorAll<HTMLElement>('.history-row') ?? [])].map((r) => r.dataset.type));
+    record('история: фильтр по типу оставляет только выбранный', visibleTypes.size === 1 && visibleTypes.has('warn'), [...visibleTypes].join(','));
+    slotEl?.querySelector<HTMLElement>('.history-chips--type [data-type="all"]')?.click();
+
+    // Кнопка «очистить» опустошает ленту.
+    slotEl?.querySelector<HTMLElement>('[data-action="clear"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    record('история: очистить убирает строки', (slotEl?.querySelectorAll('.history-row').length ?? 0) === 0);
+
+    // Логи ядра/плагинов через LogService (onDidLog) — тоже строки ленты.
+    record('история: подписка на core.log есть', logListener !== null);
+    logListener?.({ level: 'success', source: 'plugin:syntax', message: 'язык зарегистрирован', time: '10:00:02.000' });
+    logListener?.({ level: 'debug', source: 'plugin:editor', message: 'тихий отладчик', time: '10:00:03.000' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const logRows = slotEl?.querySelectorAll<HTMLElement>('.history-row') ?? [];
+    record('история: запись core.log попала в ленту', [...logRows].some((r) => (r.textContent ?? '').includes('язык зарегистрирован') && r.dataset.type === 'success'));
+    record('история: debug-запись из core.log — dim-класс', [...logRows].some((r) => (r.textContent ?? '').includes('тихий отладчик') && r.dataset.type === 'debug'));
+
+    // Файл лога читается ТОЛЬКО по кнопке «история сессии».
+    record('история: лог-файл не читается без запроса', fsReads.length === 0, `${fsReads.length}`);
+    slotEl?.querySelector<HTMLElement>('[data-action="session"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    record('история: кнопка «история сессии» читает лог через core.fs', fsReads.length === 1 && fsReads[0].endsWith('last-work-table.log'), fsReads.join(','));
+    const sessionRows = [...(slotEl?.querySelectorAll<HTMLElement>('.history-row') ?? [])];
+    record('история: строки из лог-файла разобраны', sessionRows.some((r) => (r.textContent ?? '').includes('сервер запущен') && r.dataset.type === 'info'));
+    record('история: ERROR из лог-файла — error-строка', sessionRows.some((r) => (r.textContent ?? '').includes('диск недоступен') && r.dataset.type === 'error'));
+
+    // Фильтр по плагину (чип) и dispose снимает подписки.
+    slotEl?.querySelector<HTMLElement>('.history-chips--type [data-type="all"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const testChip = slotEl?.querySelector<HTMLElement>('.history-chips--plugin [data-plugin="syntax"]');
+    record('история: чип плагина появился по событиям', Boolean(testChip));
+    testChip?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const pluginFiltered = new Set([...(slotEl?.querySelectorAll<HTMLElement>('.history-row') ?? [])].map((r) => r.dataset.plugin));
+    record('история: фильтр по плагину работает', pluginFiltered.size === 1 && pluginFiltered.has('syntax'), [...pluginFiltered].join(','));
+
+    // Снимаем подписку на прогресс: dispose подписок плагина (в браузерной
+    // заглушке ctx.subscriptions — no-op, поэтому проверяем сам ProgressService
+    // отдельно, а здесь — что onDidLog-dispose дошёл).
+    record('история: лог-подписка не снята до dispose (живёт)', !logDisposed && logListener !== null);
+    progress.dispose();
+  } catch (error) {
+    record('история: панель отрисована', false, String(error));
   }
 
   // --- Иконки проводника -------------------------------------------------

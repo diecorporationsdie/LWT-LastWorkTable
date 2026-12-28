@@ -1,7 +1,8 @@
 {
   "id": "history",
-  "name": "File History",
-  "version": "1.0.0",
-  "description": "Снимки изменений файлов с хешированием: отмена правки в табе и файловых операций в проводнике",
-  "entry": "index.js"
+  "name": "History",
+  "version": "1.1.0",
+  "description": "История событий IDE в стиле кибер-панк MMO-чата (прогресс, логи, LSP, плагины) + отмена правок и файловых операций по хешам",
+  "entry": "index.js",
+  "style": "style.css"
 }

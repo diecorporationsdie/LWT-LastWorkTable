@@ -30,6 +30,20 @@
 
 /** @typedef {import('../../../../src/core/plugin').PluginContext} PluginContext */
 
+import {
+  RingBuffer,
+  escapeHtml,
+  rowClassFor,
+  sanitizeText,
+} from './lib/format.js';
+import {
+  logLineToRow,
+  logToRow,
+  lspTransitionToRow,
+  pluginEventToRow,
+  progressToRow,
+} from './lib/entries.js';
+
 const STORAGE_KEY = 'history';
 /** Сколько шагов хранить на файл. */
 const MAX_STEPS = 100;
@@ -415,7 +429,416 @@ export async function activate(ctx) {
       'Отменить файловую операцию'),
   );
 
+  // --- Лента событий: MMO-чат (кибер-панк) ---------------------------------
+  //
+  // Снимки файлов выше — это отмена правок. Здесь — видимая пользователю
+  // лента: прогресс (ProgressService), логи (ctx.log / app:log), переходы LSP
+  // и жизненный цикл плагинов. Кольцевой буфер ограничивает память, панель
+  // живёт в регионе bottom и не трогает чужие слоты (регион растягивается).
+
+  const MAX_ROWS = 2000;
+  const rows = new RingBuffer(MAX_ROWS);
+  let seq = 0;
+  /** @type {'all' | string} */
+  let typeFilter = 'all';
+  /** @type {'all' | string} */
+  let pluginFilter = 'all';
+  let paused = false;
+  let disposed = false;
+  /**
+   * Идти ли за хвостом ленты (как в MMO-чате).
+   *
+   * Флаг, а не формула по scrollTop: сразу после монтирования или смены
+   * высоты лента ещё не прокручена (scrollTop=0), но пользователь внизу не
+   * «отматывал вверх» — новые строки обязаны её прокручивать. Отматывание
+   * вверх ловит scroll-слушатель: тогда флаг снимается, пока человек не
+   * вернётся к концу. Пауза — отдельный флаг (кнопка), она не зависит от того,
+   * где сейчас скролл.
+   */
+  let followTail = true;
+  /** @type {HTMLElement | null} */
+  let feed = null;
+  /** @type {HTMLElement | null} */
+  let typeChips = null;
+  /** @type {HTMLElement | null} */
+  let pluginChips = null;
+  /** @type {HTMLElement | null} */
+  let pauseButton = null;
+  /** @type {HTMLElement | null} */
+  let countLabel = null;
+
+  /**
+   * Добавить строку в ленту. Падение подписчика изолировано: лента не имеет
+   * права ронять шину прогресса, логгер или ядро.
+   *
+   * @param {{ type?: string; plugin?: string; text?: string; time?: string } | null} row
+   */
+  function appendRow(row) {
+    try {
+      if (!row || typeof row.text !== 'string' || !row.text.trim()) return;
+      const entry = {
+        seq: ++seq,
+        type: rowClassFor(row.type).replace('history-row--', ''),
+        plugin: String(row.plugin ?? 'core') || 'core',
+        text: sanitizeText(row.text),
+        time: typeof row.time === 'string' && row.time ? row.time : nowTime(),
+        at: Date.now(),
+      };
+      rows.push(entry);
+      renderNewRow(entry);
+      refreshChips();
+      updateCount();
+    } catch (error) {
+      ctx.log.warn('history: не удалось добавить строку ленты', error);
+    }
+  }
+
+  /** @param {number} at */
+  function nowTime(at = Date.now()) {
+    const d = new Date(at);
+    return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+  }
+
+  /** Строка проходит фильтры типа/плагина? */
+  /** @param {any} entry */
+  function passesFilters(entry) {
+    return (
+      (typeFilter === 'all' || entry.type === typeFilter) &&
+      (pluginFilter === 'all' || entry.plugin === pluginFilter)
+    );
+  }
+
+  /** @param {any} entry */
+  function buildRowElement(entry) {
+    const el = document.createElement('div');
+    el.className = `history-row ${rowClassFor(entry.type)}`;
+    el.dataset.type = entry.type;
+    el.dataset.plugin = entry.plugin;
+    el.dataset.seq = String(entry.seq);
+    el.innerHTML =
+      `<span class="history-row__time">${escapeHtml(entry.time)}</span>` +
+      `<span class="history-row__plugin">[${escapeHtml(entry.plugin)}]</span>` +
+      `<span class="history-row__text">${escapeHtml(entry.text)}</span>`;
+    return el;
+  }
+
+  /** Прокрутить к хвосту, если пользователь не отматывал и нет паузы. */
+  function scrollToTail() {
+    if (!feed || paused || !followTail) return;
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  /** @param {any} entry */
+  function renderNewRow(entry) {
+    if (!feed) return;
+    if (!passesFilters(entry)) return;
+    // Если пользователь отмотал вверх — новые строки накапливаются в DOM, но
+    // скролл не дёргается (MMO-чат: читаешь историю — тебя не уносит вниз).
+    const el = buildRowElement(entry);
+    el.classList.add('history-row--fresh');
+    feed.appendChild(el);
+    // DOM-узлов не больше, чем строк в буфере: вытесненные удаляем.
+    while (feed.childElementCount > MAX_ROWS) feed.firstElementChild?.remove();
+    scrollToTail();
+  }
+
+  /** Полная перерисовка по текущим фильтрам. */
+  function renderAll() {
+    if (!feed || disposed) return;
+    const visible = rows.toArray((entry) => passesFilters(entry));
+    const fragment = document.createDocumentFragment();
+    for (const entry of visible) fragment.appendChild(buildRowElement(entry));
+    feed.replaceChildren(fragment);
+    if (!paused) {
+      followTail = true;
+      feed.scrollTop = feed.scrollHeight;
+    }
+    updateCount();
+  }
+
+  function updateCount() {
+    if (countLabel) countLabel.textContent = `${rows.size} / ${MAX_ROWS}`;
+  }
+
+  /** Пересобрать чипы фильтров (плагины появляются по мере событий). */
+  function refreshChips() {
+    if (!pluginChips) return;
+    const plugins = [...new Set(rows.toArray().map((entry) => entry.plugin))].sort();
+    if (pluginFilter !== 'all' && !plugins.includes(pluginFilter)) pluginFilter = 'all';
+    /** @param {string} value @param {string} label */
+    const make = (value, label) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `history-chip${pluginFilter === value ? ' history-chip--active' : ''}`;
+      btn.dataset.plugin = value;
+      btn.textContent = label;
+      return btn;
+    };
+    const nodes = [make('all', 'все')];
+    for (const plugin of plugins) nodes.push(make(plugin, plugin));
+    pluginChips.replaceChildren(...nodes);
+  }
+
+  // Событие прогресса: только завершение (success) и провал (error).
+  async function subscribeProgress() {
+    try {
+      const sub = await ctx.progress.onDidChange((event) => {
+        try {
+          appendRow(progressToRow(event));
+        } catch (error) {
+          ctx.log.warn('history: ошибка обработки прогресса', error);
+        }
+      });
+      ctx.subscriptions.add(sub);
+    } catch (error) {
+      ctx.log.warn('history: прогресс недоступен', error);
+    }
+  }
+  await subscribeProgress();
+
+  // Логи ядра/плагинов: LogService передаёт записи с уровнем, источником и
+  // временем. Подключаемся, если сервис есть; без него лента всё равно ловит
+  // события шины (прогресс, LSP, плагины).
+  try {
+    const coreLog = /** @type {any} */ (await ctx.services.get('core.log'));
+    if (coreLog && typeof coreLog.onDidLog === 'function') {
+      ctx.subscriptions.add(
+        coreLog.onDidLog((/** @type {any} */ record) => {
+          try {
+            // Свои служебные записи history (ошибки отрисовки и т.п.) в ленту не
+            // пишем: иначе предупреждение о сбое отрисовки снова зовёт отрисовку.
+            const source = String(record?.source ?? '');
+            if (source === 'plugin:history' || source.startsWith('plugin:history/')) return;
+            appendRow(logToRow(record));
+          } catch (error) {
+            ctx.log.warn('history: ошибка обработки лога', error);
+          }
+        }),
+      );
+    }
+  } catch (error) {
+    ctx.log.warn('history: core.log недоступен', error);
+  }
+  // `app:log` из Rust (предупреждения/ошибки бэкенда) — тоже строки ленты.
+  ctx.subscriptions.add(
+    ctx.events.on('app:log', (payload) => {
+      const record = /** @type {any} */ (payload);
+      appendRow(
+        logToRow({
+          level: record?.level,
+          source: record?.target ?? record?.source ?? 'backend',
+          message: record?.message,
+          time: record?.time,
+        }),
+      );
+    }),
+  );
+  ctx.subscriptions.add(
+    ctx.events.on('lsp:transition', (payload) => {
+      appendRow(lspTransitionToRow(payload));
+    }),
+  );
+  for (const name of ['plugin:activated', 'plugin:failed', 'plugin:deactivated']) {
+    ctx.subscriptions.add(
+      ctx.events.on(name, (payload) => {
+        appendRow(pluginEventToRow(name, payload));
+      }),
+    );
+  }
+
+  // --- Панель в регионе bottom ---------------------------------------------
+
+  const slot = await ctx.ui.slot('bottom', { scroll: false });
+  ctx.subscriptions.add(slot);
+  slot.element.replaceChildren();
+
+  const panel = document.createElement('section');
+  panel.className = 'history-panel';
+  panel.setAttribute('aria-label', 'История событий IDE');
+
+  const head = document.createElement('div');
+  head.className = 'history-head';
+  const title = document.createElement('span');
+  title.className = 'history-title';
+  title.textContent = '▚ ИСТОРИЯ СЕССИИ';
+  head.appendChild(title);
+  typeChips = document.createElement('div');
+  typeChips.className = 'history-chips history-chips--type';
+  for (const [value, label] of [
+    ['all', 'все'],
+    ['info', 'info'],
+    ['success', 'success'],
+    ['warn', 'warn'],
+    ['error', 'error'],
+    ['debug', 'debug'],
+  ]) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `history-chip${value === 'all' ? ' history-chip--active' : ''}`;
+    chip.dataset.type = value;
+    chip.textContent = label;
+    typeChips.appendChild(chip);
+  }
+  head.appendChild(typeChips);
+  pluginChips = document.createElement('div');
+  pluginChips.className = 'history-chips history-chips--plugin';
+  refreshChips();
+  head.appendChild(pluginChips);
+  const pauseEl = document.createElement('button');
+  pauseEl.type = 'button';
+  pauseEl.className = 'history-btn history-btn--pause';
+  pauseEl.dataset.action = 'pause';
+  pauseEl.textContent = '⏸ пауза';
+  pauseEl.title = 'Остановить автоскролл к новым строкам';
+  pauseButton = pauseEl;
+  head.appendChild(pauseEl);
+  const clearButton = document.createElement('button');
+  clearButton.type = 'button';
+  clearButton.className = 'history-btn history-btn--clear';
+  clearButton.dataset.action = 'clear';
+  clearButton.textContent = '⌫ очистить';
+  head.appendChild(clearButton);
+  const sessionButton = document.createElement('button');
+  sessionButton.type = 'button';
+  sessionButton.className = 'history-btn';
+  sessionButton.dataset.action = 'session';
+  sessionButton.textContent = '📄 история сессии';
+  sessionButton.title = 'Показать последние строки лог-файла сессии (core.fs, по запросу)';
+  head.appendChild(sessionButton);
+  countLabel = document.createElement('span');
+  countLabel.className = 'history-count';
+  head.appendChild(countLabel);
+  panel.appendChild(head);
+
+  feed = document.createElement('div');
+  feed.className = 'history-feed';
+  feed.setAttribute('role', 'log');
+  feed.setAttribute('aria-live', 'polite');
+  panel.appendChild(feed);
+  slot.element.appendChild(panel);
+  // Пользователь отмотал вверх → не уносим его к хвосту; вернулся к концу
+  // (или нажал «продолжить») → снова идём за новыми строками.
+  feed.addEventListener('scroll', () => {
+    if (paused) return;
+    followTail = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 24;
+  });
+  renderAll();
+
+  typeChips.addEventListener('click', (event) => {
+    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-type]');
+    if (!chip) return;
+    typeFilter = chip.getAttribute('data-type') ?? 'all';
+    for (const child of typeChips.children) {
+      child.classList.toggle('history-chip--active', child === chip);
+    }
+    renderAll();
+  });
+  pluginChips.addEventListener('click', (event) => {
+    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-plugin]');
+    if (!chip) return;
+    pluginFilter = chip.getAttribute('data-plugin') ?? 'all';
+    renderAll();
+    refreshChips();
+  });
+  pauseButton.addEventListener('click', () => {
+    paused = !paused;
+    if (!paused) followTail = true;
+    pauseButton.classList.toggle('history-btn--paused', paused);
+    pauseButton.textContent = paused ? '▶ продолжить' : '⏸ пауза';
+    pauseButton.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    if (!paused && feed) feed.scrollTop = feed.scrollHeight;
+  });
+  clearButton.addEventListener('click', () => {
+    rows.clear();
+    renderAll();
+    refreshChips();
+  });
+
+  /** Показать хвост лог-файла сессии: файл читается ТОЛЬКО по запросу. */
+  sessionButton.addEventListener('click', async () => {
+    try {
+      const fs = /** @type {any} */ (await ctx.services.get('core.fs'));
+      if (!fs?.readText) throw new Error('core.fs недоступен');
+      const dirs = await ctx.env.dirs();
+      const logDir = dirs?.log ?? ctx.env.app?.logDir;
+      if (!logDir) throw new Error('каталог логов неизвестен');
+      const path = `${String(logDir).replace(/[\\/]+$/, '')}\\last-work-table.log`;
+      const file = await fs.readText(path);
+      const lines = String(file?.content ?? '').split('\n').slice(-300);
+      if (typeFilter !== 'all') {
+        typeFilter = 'all';
+        for (const child of typeChips.children) {
+          child.classList.toggle('history-chip--active', child.getAttribute('data-type') === 'all');
+        }
+      }
+      if (pluginFilter !== 'all') {
+        pluginFilter = 'all';
+      }
+      for (const line of lines) {
+        const row = logLineToRow(line);
+        if (!row) continue;
+        const entry = {
+          seq: ++seq,
+          type: row.type,
+          plugin: row.plugin,
+          text: row.text,
+          time: row.time ?? '--:--:--',
+          at: Date.now(),
+        };
+        rows.push(entry);
+      }
+      renderAll();
+      refreshChips();
+    } catch (error) {
+      ctx.log.warn('history: не удалось показать историю сессии', error);
+      ctx.ui.notify(`История сессии недоступна: ${String(error)}`, { level: 'warn' });
+    }
+  });
+
+  // Команды панели: те же действия доступны из палитры.
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.rows', () => rows.toArray(), 'История событий: строки ленты'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.stats', () => {
+      const all = rows.toArray();
+      /** @type {Record<string, number>} */
+      const byType = {};
+      for (const entry of all) byType[entry.type] = (byType[entry.type] ?? 0) + 1;
+      return { rows: all.length, capacity: MAX_ROWS, byType, paused, typeFilter, pluginFilter };
+    }, 'История событий: состояние ленты'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.pause', (/** @type {unknown} */ value) => {
+      paused = value === undefined ? !paused : Boolean(value);
+      if (!paused) followTail = true;
+      if (pauseButton) {
+        pauseButton.classList.toggle('history-btn--paused', paused);
+        pauseButton.textContent = paused ? '▶ продолжить' : '⏸ пауза';
+        pauseButton.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      }
+      if (!paused && feed) feed.scrollTop = feed.scrollHeight;
+      return paused;
+    }, 'История событий: пауза автоскролла'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.clear', () => {
+      rows.clear();
+      renderAll();
+      refreshChips();
+      return true;
+    }, 'История событий: очистить ленту'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.info', () => ({
+      buffer: rows.size,
+      maxRows: MAX_ROWS,
+      progress: typeof ctx.progress.list === 'function',
+    }), 'История событий: о ленте'),
+  );
+
   ctx.subscriptions.add({ dispose: () => {
+    disposed = true;
     undoBinding?.dispose();
     undoBinding = null;
     if (saveTimer) clearTimeout(saveTimer);
