@@ -1,0 +1,162 @@
+﻿tauri version = "2.13.0"
+tauri-plugin-single-instance version = "2.5.5"
+tauri-plugin-dialog version = "2.9.0"
+notify version = "8.2.2"
+
+--- env.create ---
+ register('env.create', async (input) => {
+      const spec = /** @type {any} */ (input);
+      if (!spec?.name) throw new Error('нужно имя окружения');
+
+      const slug = String(spec.name)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const id = spec.id ?? (slug || `env-${Date.now()}`);
+
+      if (environments.some((e) => e.id === id)) {
+        throw new Error(`окружение «${id}» уже существует`);
+      }
+
+      /** @type {Environment} */
+      const environment = {
+        id,
+        name: String(spec.name),
+        root: spec.root ? String(spec.root) : undefined,
+        tools: Array.isArray(spec.tools) ? spec.tools : [],
+        env: spec.env && typeof spec.env === 'object' ? spec.env : undefined,
+      };
+
+      environments = [...environments, environment];
+      await persist();
+      ctx.ui.notify(`Окружение «${environment.name}» создано`, {
+        level: 'success',
+        timeoutMs: 2000,
+      });
+      return environment;
+    }, 'Окружения: создать'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.addTool', async (input) => {
+      const spec = /** @type {any} */ (input);
+      const environment = environments.find((e) => e.id === spec?.envId);
+      if (!environment) throw new Error(`окружение «${sp
+
+--- env.addTool ---
+ register('env.addTool', async (input) => {
+      const spec = /** @type {any} */ (input);
+      const environment = environments.find((e) => e.id === spec?.envId);
+      if (!environment) throw new Error(`окружение «${spec?.envId}» не найдено`);
+      if (!spec.id || !spec.path) throw new Error('нужны id инструмента и путь');
+
+      /** @type {Tool} */
+      const tool = {
+        id: String(spec.id),
+        version: String(spec.version ?? 'unknown'),
+        path: String(spec.path),
+        bin: spec.bin ? String(spec.bin) : undefined,
+      };
+
+      // Один инструмент — одна запись: иначе `PATH` разрастётся дублями.
+      environment.tools = [...environment.tools.filter((t) => t.id !== tool.id), tool];
+      await persist();
+      return environment;
+    }, 'Окружения: добавить инструмент'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.removeTool', async (input) => {
+      const spec = /** @type {any} */ (input);
+      const environment = environments.find((e) => e.id === spec?.envId);
+      if (!environment) throw new Error(`окружение «${spec?.envId}» не найдено`);
+      environment.tools = environment.tools.filter((t) => t.id !== spec.toolId);
+      await persist();
+      return environment;
+    }, 'Окружения: убрать инструмент'),
+  );
+
+  ctx.subscriptions.
+
+--- env.envFor ---
+ register('env.envFor', (raw) => {
+      const id = typeof raw === 'string' ? raw : activeId;
+      const environment = environments.find((e) => e.id === id) ?? null;
+      return buildEnv(environment);
+    }, 'Окружения: переменные окружения'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.collapse', async (raw) => {
+      collapsed = typeof raw === 'boolean' ? raw : !collapsed;
+      await ctx.storage.set(COLLAPSED_KEY, collapsed);
+      render();
+      return collapsed;
+    }, 'Окружения: свернуть/развернуть'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.tools', () => TOOLS, 'Окружения: каталог инструментов'),
+  );
+
+  // --- UI ----------------------------------------------------------------
+
+  const root = document.createElement('div');
+  root.className = 'aroma-env';
+
+  /** Экранирование: имена и пути приходят с диска. */
+  const esc = (/** @type {unknown} */ value) =>
+    String(value).replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c,
+    );
+
+  /** @type {Set<string>} выбранные в «плюсе» инструменты */
+  const picked = new Set();
+  /** @type {Map<string, string>} выбранная версия на инструмент */
+  const pickedVersions = new Map();
+  /** Открыт ли выбор инструментов. */
+
+--- env.activate ---
+ register('env.activate', async (raw) => {
+      const environment = await setActive(typeof raw === 'string' ? raw : null);
+      return environment;
+    }, 'Окружения: активировать'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.deactivate', async () => {
+      await setActive(null);
+      return null;
+    }, 'Окружения: сбросить'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.remove', async (raw) => {
+      const id = String(raw);
+      environments = environments.filter((e) => e.id !== id);
+      if (activeId === id) activeId = null;
+      await persist();
+      return environments;
+    }, 'Окружения: удалить'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.envFor', (raw) => {
+      const id = typeof raw === 'string' ? raw : activeId;
+      const environment = environments.find((e) => e.id === id) ?? null;
+      return buildEnv(environment);
+    }, 'Окружения: переменные окружения'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env.collapse', async (raw) => {
+      collapsed = typeof raw === 'boolean' ? raw : !collapsed;
+      await ctx.storage.set(COLLAPSED_KEY, collapsed);
+      render();
+      return collapsed;
+    }, 'Окружения: свернуть/развернуть'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('env

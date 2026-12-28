@@ -84,7 +84,11 @@ class MenuItem {
     btn.className = 'menubar-item';
     btn.setAttribute('role', 'menuitem');
     btn.disabled = this.#spec.enabled === false;
-    if (this.#spec.submenu) btn.setAttribute('aria-haspopup', 'true');
+    // Подменю бывает и динамическим (`dynamicSubmenu`): список строится в
+    // момент открытия. Признак «есть подменю» — любой из двух, иначе пункт
+    // «Недавние проекты» не получал ни стрелки, ни обработчика наведения.
+    const hasSubmenu = Boolean(this.#spec.submenu || this.#spec.dynamicSubmenu);
+    if (hasSubmenu) btn.setAttribute('aria-haspopup', 'true');
 
     const label = document.createElement('span');
     label.className = 'menubar-item-label';
@@ -105,7 +109,7 @@ class MenuItem {
       btn.appendChild(keys);
     }
 
-    if (this.#spec.submenu) {
+    if (hasSubmenu) {
       const arrow = document.createElement('span');
       arrow.className = 'menubar-item-arrow';
       arrow.textContent = '▸';

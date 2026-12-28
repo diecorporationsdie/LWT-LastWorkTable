@@ -58,74 +58,81 @@
   order: -1;
 }
 
-.history-chips {
+.history-filters {
   display: flex;
-  /* Одна строка с горизонтальной прокруткой: в узкой колонке проводника
-     перенос чипов съедал бы половину панели. */
-  flex-wrap: nowrap;
-  gap: 4px;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 4px 10px;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+/*
+ * Фильтры — нативные select, а не чипы-кнопки.
+ *
+ * Раньше это были чипы в горизонтальной прокрутке: в узкой колонке
+ * проводника их обрезал край панели, и пользователь не видел часть
+ * вариантов. Раскрытый список select рисует сам браузер поверх окна,
+ * поэтому его не может обрезать ни панель, ни её overflow.
+ */
+.history-filter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 110px;
+  min-width: 0;
+  color: var(--ide-fg-dim);
+  font-size: 10px;
+}
+
+.history-filter__caption {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.history-select {
+  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  flex: 1 0 100%;
-}
-
-.history-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.history-chip {
-  flex: 0 0 auto;
-}
-
-.history-chip {
-  padding: 2px 7px;
+  padding: 2px 4px;
   border: 1px solid var(--ide-border-strong);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ide-fg-muted);
+  border-radius: 3px;
+  background: var(--ide-titlebar-bg);
+  color: var(--ide-fg);
   font: inherit;
   font-size: 10px;
-  line-height: 1.4;
+  line-height: 1.5;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  color-scheme: dark;
 }
 
-.history-chip:hover {
+.history-select:hover,
+.history-select:focus-visible {
   border-color: var(--ide-accent);
+  outline: none;
+  box-shadow: 0 0 6px rgba(24, 231, 255, 0.25);
+}
+
+.history-select option {
+  background: var(--ide-titlebar-bg);
   color: var(--ide-fg);
 }
 
-.history-chip--active {
-  border-color: var(--ide-accent);
-  background: var(--ide-hover-strong);
-  color: var(--ide-fg);
-  box-shadow: 0 0 8px rgba(24, 231, 255, 0.25);
-}
-
-.history-chips--type .history-chip[data-type="success"].history-chip--active {
+/* Тип подсвечивает выбранный вариант своим цветом — как строка ленты. */
+.history-select--type[data-state="success"] {
   border-color: var(--ide-success);
-  background: var(--ide-success-soft);
   color: var(--ide-success);
 }
-
-.history-chips--type .history-chip[data-type="warn"].history-chip--active {
+.history-select--type[data-state="warn"] {
   border-color: var(--ide-warn);
-  background: var(--ide-warn-soft);
   color: var(--ide-warn);
 }
-
-.history-chips--type .history-chip[data-type="error"].history-chip--active {
-  border-color: var(--ide-accent-2);
-  background: var(--ide-error-soft);
+.history-select--type[data-state="error"] {
+  border-color: var(--ide-error);
   color: var(--ide-error);
 }
-
-.history-chips--type .history-chip[data-type="debug"].history-chip--active {
-  border-color: var(--ide-fg-dim);
-  background: rgba(122, 138, 166, 0.14);
+.history-select--type[data-state="debug"] {
   color: var(--ide-fg-muted);
 }
 

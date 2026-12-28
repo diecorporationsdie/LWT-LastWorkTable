@@ -1,0 +1,4 @@
+﻿docs-links.test.mjs
+plugins.test.mjs
+read-readme.test.mjs
+startup.test.mjs

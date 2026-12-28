@@ -1,0 +1,31 @@
+﻿=== writeText
+src-tauri/resources/plugins/explorer/index.js:1077:      await navigator.clipboard.writeText(path);
+src-tauri/resources/plugins/history/index.js:323:        await fs.writeText(path, previous.text);
+src-tauri/resources/plugins/history/index.js:364:          await fs.writeText(entry.path, previous.text);
+tests/browser/plugins-check.ts:507:    async writeText(path: string, content: string) {
+tests/browser/showcase.ts:175:    async writeText(path: string, content: string) {
+tests/harness.mjs:420:      globalThis.navigator.clipboard = { writeText: async () => {} };
+tests/plugins-extra.test.mjs:43:    async writeText(path, content) {
+
+=== recentProjects
+src-tauri/resources/plugins/explorer/index.js:31:const STORAGE_RECENT = 'recentProjects';
+src-tauri/resources/plugins/explorer/index.js:692:    const list = await this.recentProjects();
+src-tauri/resources/plugins/explorer/index.js:706:  async recentProjects() {
+src-tauri/resources/plugins/explorer/index.js:1690:    ctx.commands.register('explorer.recent', () => tree.recentProjects(), 'Недавние проекты'),
+src-tauri/resources/plugins/explorer/index.js:1770:    recentProjects: () => tree.recentProjects(),
+
+=== recentProjectItems
+src-tauri/resources/plugins/menubar/index.js:841:          dynamicSubmenu: () => recentProjectItems(ctx),
+src-tauri/resources/plugins/menubar/index.js:1014:async function recentProjectItems(ctx) {
+
+=== RECENT_LIMIT
+src-tauri/resources/plugins/explorer/index.js:39:const RECENT_LIMIT = 10;
+src-tauri/resources/plugins/explorer/index.js:694:    await this.#ctx.storage.set(STORAGE_RECENT, next.slice(0, RECENT_LIMIT));
+
+=== recentProjects
+src-tauri/resources/plugins/explorer/index.js:31:const STORAGE_RECENT = 'recentProjects';
+src-tauri/resources/plugins/explorer/index.js:692:    const list = await this.recentProjects();
+src-tauri/resources/plugins/explorer/index.js:706:  async recentProjects() {
+src-tauri/resources/plugins/explorer/index.js:1690:    ctx.commands.register('explorer.recent', () => tree.recentProjects(), 'Недавние проекты'),
+src-tauri/resources/plugins/explorer/index.js:1770:    recentProjects: () => tree.recentProjects(),
+

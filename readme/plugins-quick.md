@@ -1,9 +1,8 @@
 # Плагины: быстрый старт
 
-Пять минут — и работает. Полный справочник: [plugins.md](plugins.md).
-Что изменилось в API: [api-audit.md](api-audit.md).
+Плагин в LAST WORK TABLE — обычная папка с манифестом и JavaScript-модулем. Он подхватывается на лету и получает доступ к файлам, терминалу, UI и другим плагинам. За несколько минут можно сделать команду, панель или собственный язык подсветки.
 
----
+Полный справочник по API — в [plugins.md](plugins.md).
 
 ## Минимальный плагин
 
@@ -13,8 +12,6 @@ plugins/hello/
   index.js
 ```
 
-`plugin.json`:
-
 ```json
 {
   "id": "hello",
@@ -23,84 +20,71 @@ plugins/hello/
 }
 ```
 
-`index.js`:
-
 ```js
 export function activate(ctx) {
   ctx.subscriptions.add(
-    ctx.commands.register('hello.greet', () => 'привет')
+    ctx.commands.register('hello.greet', () => 'привет', 'Поздороваться'),
   );
 }
 ```
 
-Всё. Плагин найдётся сам — перезапуск не нужен.
+`activate` вызывается при запуске IDE и при включении плагина. Всё, что он вернул в `ctx.subscriptions`, освобождается при выключении. Необязательный экспорт `deactivate()` выполняется до этого освобождения.
 
----
+## Где плагин ищут
 
-## Куда класть
+| Источник | Путь |
+|---|---|
+| Встроенные | `src-tauri/resources/plugins/<id>/` или `plugins/<id>/` рядом с `.exe` |
+| Пользовательские | `%APPDATA%\com.aroma.ide\plugins\<id>\` |
+| Для разработки | `./plugins/<id>/` (в debug-сборке) |
 
-| Тип | Путь |
-|-----|------|
-| пользовательский | `%APPDATA%\com.aroma.ide\plugins\<id>\` |
-| встроенный | `src-tauri/resources/plugins/<id>/` |
-| dev | `./plugins/<id>/` (только в `tauri dev`) |
+Если один `id` найден в нескольких местах, побеждает источник, проверенный позже. Имя папки обязано совпадать с `id` из манифеста — иначе плагин не загрузится и попадёт в диагностику.
 
-Позже найденный перекрывает ранний: `bundled` → `exe_sibling` → `user` → `dev`.
+Пользовательские плагины также ставятся из `.zip` через менеджер плагинов. Включение, отключение и правка файлов применяются без перезапуска IDE.
 
-**Имя папки = `id` в манифесте.** Иначе плагин отклоняется.
-
----
-
-## Что можно делать
+## Что доступно в `activate(ctx)`
 
 ```js
 export async function activate(ctx) {
-  // 1. Команда
+  // Команда
   ctx.subscriptions.add(
-    ctx.commands.register('my.save', async () => { /* ... */ }, 'Сохранить')
+    ctx.commands.register('my.save', async () => { /* ... */ }, 'Сохранить'),
   );
 
-  // 2. События
+  // Событие шины
   ctx.subscriptions.add(
-    ctx.events.on('editor:saved', ({ path }) => ctx.log.debug('сохранён', path))
+    ctx.events.on('editor:saved', ({ path }) => ctx.log.debug('сохранён', path)),
   );
 
-  // 3. UI
-  const slot = await ctx.ui.slot('sidebar');
-  const btn = slot.create('button');
-  btn.textContent = 'Нажми';
-  slot.element.appendChild(btn);
+  // Панель в боковой области
+  const slot = await ctx.ui.slot('sidebar', { grow: true });
+  const button = slot.create('button');
+  button.textContent = 'Готово';
+  slot.element.appendChild(button);
   ctx.subscriptions.add(slot);
 
-  // 4. Хранилище
-  await ctx.storage.set('lastFile', '/a.ts');
+  // Своё хранилище: namespace plugin.<id>, переживает перезапуск
+  await ctx.storage.set('lastFile', 'C:\\project\\main.ts');
   const last = await ctx.storage.get('lastFile');
 
-  // 5. Файлы
+  // Файлы через сервис ядра
   const fs = await ctx.services.get('core.fs');
-  const file = await fs.readText('C:\\project\\main.ts');
+  const text = await fs.readText('C:\\project\\main.ts');
 
-  // 6. Терминал
+  // Терминал: PTY + xterm.js приходит в vendor.xterm
   const pty = await ctx.services.get('pty');
-  const proc = await pty.spawn({ cwd: '/project' });
-  proc.onData((chunk) => term.write(chunk));
+  const proc = await pty.spawn({ cwd: 'C:\\project' });
   ctx.subscriptions.add(proc);
 
-  // 7. Уведомления и диалоги — общий слой ядра
+  // Уведомление и диалог
   ctx.ui.notify('Плагин готов', { level: 'success' });
   const ok = await ctx.ui.confirm('Продолжить?');
 
-  // 8. Горячие клавиши — без своего keydown-слушателя
+  // Горячая клавиша
   ctx.subscriptions.add(ctx.keybindings.register('Ctrl+Shift+M', 'my.save'));
 
-  // 9. Логи — попадают в консоль и в диагностику
-  ctx.log.info('активирован');
-
-  // 10. Окружение
-  ctx.log.info(`IDE ${ctx.env.app.version} на ${ctx.env.app.platform}`);
-
-  // 11. Долгая операция — видна в статусбаре и в истории
-  const progress = await ctx.progress.begin('Моя долгая операция');
+  // Долгая операция: видна в статусбаре и в ленте событий
+  const progress = await ctx.progress.begin('Обработка');
   try {
     await doWork();
     progress.done();
@@ -110,12 +94,11 @@ export async function activate(ctx) {
 }
 ```
 
----
+Полный список полей контекста, сигнатур и сервисов — в [§6–7 справочника](plugins.md#6-plugincontext).
 
 ## Чужая возможность: дождаться провайдера
 
-Плагины общаются через **capabilities**. Порядок активации не гарантирует, что
-провайдер уже есть: не пишите `setTimeout`-цикл.
+Плагины договариваются через **capabilities** — именованные API с версией. Порядок активации строится по зависимостям, но не покрывает опциональные плагины, установленные позже, и горячую перезагрузку. Вместо цикла с `setTimeout` используйте `waitFor`:
 
 ```js
 export async function activate(ctx) {
@@ -124,16 +107,13 @@ export async function activate(ctx) {
     ctx.log.warn('подсветки нет — работаю без неё');
     return;
   }
-
-  const syntax = handle.api;
-  ctx.log.info(`языков доступно: ${syntax.list().length}`);
+  ctx.log.info(`языков доступно: ${handle.api.list().length}`);
 }
 ```
 
-Плагин обязан **деградировать**, а не падать: иначе установка одного плагина
-ломает другой.
+`timeoutMs: 0` ждёт без ограничения, по умолчанию таймаут 10 секунд. На появление и исчезновение провайдеров можно подписаться через `ctx.capabilities.onChange`.
 
----
+Плагин должен работать и без необязательного соседа. Если сосед обязателен, объявите его в `requires` — хост проверит версию и порядок активации.
 
 ## Своя возможность: опубликовать API
 
@@ -147,24 +127,30 @@ export async function activate(ctx) {
 ```
 
 ```js
-const status = await ctx.capabilities.provide('my.api', {
-  ping: () => 'pong',
-});
-if (status.code !== 200) throw new Error(status.message);
+export async function activate(ctx) {
+  const status = await ctx.capabilities.provide('my.api', {
+    ping: () => 'pong',
+  });
+  if (status.code !== 200) throw new Error(status.message);
+}
 ```
 
-Потребитель:
+Потребитель объявляет зависимость в манифесте и получает API:
 
 ```json
 { "requires": [{ "id": "my.api", "version": "^1.0.0" }] }
 ```
 
----
+```js
+const handle = await ctx.capabilities.waitFor('my.api');
+if (handle?.alive) console.log(handle.api.ping());
+```
 
-## Пример: свой язык подсветки
+Если провайдер выгружен, `handle` становится недействительным, а подписчики `requires` каскадно деактивируются. Версия API в коде должна совпадать с версией из `provides` — это проверяет тест.
 
-Файл типа — это тоже плагин. Редактор не знает ни одного языка: он спрашивает
-`syntax.api`. Достаточно зарегистрировать провайдера.
+## Свой язык подсветки
+
+Редактор не знает ни одного языка: он спрашивает `syntax.api`. Язык регистрируется плагином.
 
 ```json
 {
@@ -202,16 +188,15 @@ export async function activate(ctx) {
 }
 ```
 
-Правила:
+Правила токенизатора:
 
-- `tokens` — `{ start, end, type }` в **символах строки**;
-- `type` — только из `syntax.tokenTypes` (иначе токен станет `invalid`);
-- `state` — произвольный объект; он передаётся в следующую строку, поэтому
-  многострочные конструкции (строки, комментарии) работают без повторного
-  чтения файла целиком;
-- `startState()` вызывается один раз на документ.
+- токены — `{ start, end, type }`, смещения в символах строки, `end` не включён;
+- `type` берётся из `syntax.api.tokenTypes` (`keyword`, `string`, `comment`, `function`, `type`, …), иначе токен станет `invalid`;
+- `state` передаётся в следующую строку, поэтому многострочные строки и комментарии работают;
+- `startState()` вызывается один раз на документ;
+- файлы можно определять по `extensions`, точному `filenames` и `firstLine` (shebang).
 
----
+Регистрация языка не требует правок редактора: он перерисует открытые документы сам.
 
 ## Главное правило
 
@@ -224,81 +209,74 @@ ctx.subscriptions.add(proc);
 ctx.subscriptions.add(ctx.keybindings.register('Ctrl+S', 'my.save'));
 ```
 
-Иначе не освободится при деактивации — и плагин будет течь.
+`Disposable` возвращают команды, события, слоты, IO, capabilities, процессы, порты, подписки на прогресс. `ctx.progress.begin()` кладёт handle в подписки сам. Пропущенная подписка — утечка после выключения плагина.
 
----
+## Что можно, а что нельзя
 
-## Два ограничения
+Поддерживаются относительные импорты внутри папки плагина: `./lib/x.js`, `./config.json`, `./tpl.html?raw`. Загрузчик собирает граф модулей, отдаёт `.json` как default-export, `?raw` — строкой. Циклы и импорты за пределы папки отвергаются с понятной ошибкой.
 
-1. **Пакетов нет.** `import x from 'react'` не работает: плагины грузятся без сборки и без `node_modules`. А вот **свои файлы** — можно: `import { x } from './lib/x.js'`, `import cfg from './config.json'`, `import tpl from './tpl.html?raw'`.
-2. **`trust: "sandboxed"` не поддерживается.** Плагин работает с правами IDE.
+Пакеты из npm недоступны: `import x from 'react'` не работает — плагины чистый ESM без сборки и `node_modules`. Это сознательная граница: плагин должен оставаться папкой с текстом, которую можно прочитать и поправить.
 
-Многофайловость: `index.js` может импортировать любые файлы внутри папки
-плагина. Загрузчик собирает граф и подставляет URL. Циклы запрещены — вынесите
-общий код в третий файл.
-
----
+`trust: "sandboxed"` в манифесте не поддерживается: плагин работает с правами IDE и может всё, что разрешено сервисам. Ставьте только те плагины, которым доверяете.
 
 ## Отладка
 
-Если плагин не появился:
+Почему плагин не появился:
 
 ```js
 await window.__TAURI__.core.invoke('plugins_diagnostics');
+// [{ id: 'my-plugin', path: '…', error: 'файл входа не найден: index.js' }]
 ```
 
-Возвращает список с причинами: битый манифест, несовпадение `id`, отсутствующий `entry`.
+Типичные причины: имя папки не совпало с `id`, битый `plugin.json`, нет файла из `entry`, неизвестное значение `trust`. Лог приложения лежит в `%LOCALAPPDATA%\com.aroma.ide\logs\last-work-table.log`; внутри плагина пишите через `ctx.log.*`, а не `console.log` — в релизе консоль не видна.
 
-Лог: `%LOCALAPPDATA%\com.aroma.ide\logs\last-work-table.log`. Внутри плагина — `ctx.log`.
-
-Правка `index.js` подхватывается на лету — перезапускать IDE не нужно.
-
----
+Правка `index.js`, `style.css` и модулей подхватывается горячей перезагрузкой: бэкенд следит за папками плагинов и после 300 мс тишины перезагружает изменившиеся плагины в порядке зависимостей.
 
 ## Проверка перед коммитом
 
 ```bash
-npm run plugins:check   # типы плагинов (checkJs + strict)
-npm run test:plugins    # тесты плагинов и интеграция
+npm run plugins:check   # типы плагинов: checkJs + strict
+npm run test:plugins    # Node-тесты плагинов и ядра
+npm run test:browser    # настоящий Chromium: загрузчик модулей и UI
 ```
 
-`tests/harness.mjs` позволяет активировать плагин в Node без браузера —
-см. [plugins.md §16](plugins.md#16-отладка-и-тесты).
+В Node плагин активируется через `tests/harness.mjs`: он воспроизводит `PluginContext` и минимальный DOM.
 
-Загрузчик многофайловых плагинов проверяется отдельно — в настоящем браузере
-(`npm run test:browser`): blob-URL и динамический `import()` в Node недоступны.
+```js
+import { loadPlugins, bundledPluginsDir } from './tests/harness.mjs';
+import { join } from 'node:path';
 
----
+const plugins = bundledPluginsDir();
+const bundle = await loadPlugins([join(plugins, 'syntax'), join(plugins, 'syntax-rust')]);
+const { api } = await bundle.capabilities.find('syntax.api');
+console.log(api.open('main.rs', 'let x: u32 = 0xFF;').tokensOf(0));
+await bundle.deactivate();
+```
+
+Браузерный прогон нужен для того, чего нет в Node: `Blob`, динамический `import()` и настоящий DOM. Подробнее — в [plugins.md §16](plugins.md#15-отладка-и-тесты).
 
 ## Автодополнение и диагностика
 
-Редактор дополняет по словам документа **всегда** — ничего настраивать не
-нужно. Если нужен LSP, поставьте `rust-analyzer` или
-`typescript-language-server`: плагин `lsp` найдёт их в `PATH` и подключится.
+Редактор всегда предлагает слова из документа, даже без языкового сервера. Если в `PATH` есть `rust-analyzer` или `typescript-language-server`, плагин `lsp` добавит варианты сверху.
 
-Свои варианты можно добавить через `editor.api`:
+Свои варианты можно дать через `editor.api.setCompletionProvider`, а ошибки и предупреждения — через `setDiagnostics`:
 
 ```js
 const editor = await ctx.capabilities.waitFor('editor.api');
-editor?.api.setCompletionProvider(async ({ word }) => [
-  { label: 'mySymbol', detail: 'мой индекс', kind: 'variable' },
-]);
+if (editor) {
+  editor.api.setCompletionProvider(async ({ word }) => [
+    { label: 'mySymbol', detail: 'мой индекс', kind: 'variable' },
+  ]);
+  editor.api.setDiagnostics(path, [
+    { line: 3, column: 5, endLine: 3, endColumn: 12, message: '…', severity: 'warning' },
+  ]);
+}
 ```
 
-Диагностика — тоже через `editor.api`:
-
-```js
-editor?.api.setDiagnostics(path, [
-  { line: 3, column: 5, endLine: 3, endColumn: 12, message: '…', severity: 'warning' },
-]);
-```
-
-Подробности — [plugins.md §17](plugins.md#17-автодополнение-и-lsp).
-
----
+Подробнее — в [plugins.md §17](plugins.md#16-автодополнение-и-диагностика).
 
 ## Дальше
 
-- [plugins.md](plugins.md) — манифест, IO, capabilities, зависимости, все методы сервисов.
-- [api-audit.md](api-audit.md) — что изменилось в API и почему.
-- [architecture.md](architecture.md) — как устроено ядро.
+- [plugins.md](plugins.md) — полный справочник: контекст, сервисы, capabilities, события, встроенные плагины.
+- [architecture.md](architecture.md) — как устроено ядро и бэкенд.
+- [api-audit.md](api-audit.md) — гарантии движка и контракты API.

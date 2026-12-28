@@ -600,14 +600,27 @@ export class EditorWorkspace {
 
   #reopenSyntaxDocuments() {
     if (!this.#syntax) return;
+    /** @type {Map<string, any>} */
+    const reopened = new Map();
     for (const tab of this.#tabs.values()) {
       if (tab.isView === true) continue;
       this.#syntax.close?.(tab.path);
-      this.#syntax.open(tab.path, tab.content);
+      // У активной вкладки текст берём из поля ввода: оно — источник правды,
+      // пользователь мог успеть напечатать до появления syntax.
+      const text =
+        tab.path === this.#activePath && this.#view ? this.#view.getValue() : tab.content;
+      reopened.set(tab.path, this.#syntax.open(tab.path, text));
     }
     if (this.#activePath && this.#view) {
-      // Перерисовать активную вкладку: язык мог появиться только сейчас.
-      this.#view.setValue(this.#view.getValue());
+      const tab = this.#tabs.get(this.#activePath);
+      if (tab && tab.isView !== true) {
+        // Вид, смонтированный до появления syntax, хранил `syntaxDoc = null`.
+        // Переоткрытые документы движка ему нужно отдать, иначе подсветка
+        // навсегда оставалась только у движка, а не на экране.
+        const doc = reopened.get(this.#activePath) ?? null;
+        if (typeof this.#view.setSyntaxDoc === 'function') this.#view.setSyntaxDoc(doc);
+        else this.#view.setValue(this.#view.getValue());
+      }
     }
   }
 

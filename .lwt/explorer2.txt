@@ -1,0 +1,46 @@
+﻿938: this.#ctx.events.emit('explorer:changed', { path: target, kind: 'created' });
+1050: this.#ctx.events.emit('explorer:changed', { path: target, kind: 'renamed', from: path });
+--- deleteEntry ---
+async deleteEntry(path) {
+    const name = baseName(path);
+    const ok = await this.#ctx.ui.confirm(
+      `Удалить «${name}»? Действие необратимо.`,
+      { title: 'Удаление', confirmLabel: 'Удалить', danger: true },
+    );
+    if (!ok) return;
+
+    try {
+      await this.#fs.remove(path, true);
+    } catch (e) {
+      this.#ctx.ui.notify(`Не удалось удалить: ${String(e)}`, { level: 'error' });
+      return;
+    }
+
+    this.#ctx.events.emit('explorer:changed', { path, kind: 'removed' });
+    await this.refreshAll();
+  }
+
+  /** @param {string} path */
+  async copyPath(path) {
+    try {
+      await navigator.clipboard.writeText(path);
+      this.#ctx.ui.notify('Путь скопирован', { level: 'success', timeoutMs: 1500 });
+    } catch {
+      // Буфер обмена может быть недоступен: показываем путь, чтобы его
+      // можно было выделить руками.
+      await this.#ctx.ui.confirm(path, { title: '
+--- rename ---
+async renameEntry(path) {    const oldName = baseName(path);
+    const name = await this.#ctx.ui.prompt('Новое имя:', {
+      title: 'Переименовать',
+      value: oldName,
+      validate: (value) => {
+        const v = value.trim();
+        if (!v) return 'Имя не может быть пустым';
+        if (/[\\/:*?"<>|]/.test(v)) return 'Имя содержит недопустимые символы';
+        return null;
+      },
+    });
+    if (!name || name.trim() === oldName) return;
+
+    const target = joinPath(parentOf(path), nam

@@ -1,0 +1,247 @@
+﻿pub fn plugins_roots<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, PluginState>,
+) -> Vec<PluginRoot> {
+    roots(&app, &state)
+}
+
+/// Читает текстовый файл плагина. `root` необязателен: без него берётся
+/// корень-победитель — тот же, что дал манифест.
+#[tauri::command]
+pub fn plugins_read<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, PluginState>,
+    plugin_id: String,
+    file: String,
+    root: Option<String>,
+) -> AppResult<String> {
+    let (dir, _) = plugin_dir(&app, &state, &plugin_id, root.as_deref())?;
+    let path = paths::resolve_within(&dir, &file)?;
+    Ok(fs::read_text(&path, MAX_PLUGIN_FILE_BYTES)?.content)
+}
+
+/// Бинарный ресурс плагина: иконка, картинка, шрифт, шаблон платы.
+#[tauri::command]
+pub fn plugins_read_binary<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, PluginState>,
+    plugin_id: String,
+    file: String,
+    root: Option<S
+fn roots<R: Runtime>(app: &AppHandle<R>, state: &PluginState) -> Vec<PluginRoot> {
+    let mut guard = state.roots.lock();
+    if let Some(cached) = guard.as_ref() {
+        return cached.clone();
+    }
+    let computed = candidate_roots(app);
+    *guard = Some(computed.clone());
+    computed
+}
+
+/// Проверка манифеста. `Err` — человекочитаемая причина отказа.
+fn parse_manifest(folder_id: &str, json: &str) -> Result<ParsedManifest, String> {
+    let raw: RawManifest = serde_json::from_str(json)
+        .map_err(|e| format!("plugin.json: некорректный JSON: {e}"))?;
+
+    if let Err(e) = paths::validate_plugin_id(&raw.id) {
+        return Err(format!("plugin.json: id: {e}"));
+    }
+    if raw.id != folder_id {
+        return Err(format!(
+            "id в манифесте ({}) не совпадает с именем папки ({folder_id})",
+            raw.id
+        ));
+    }
+
+    let name = raw
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "plugin.json: не указано name".to_string())?
+        .to_string();
+
+    let version = raw
+        .version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("0.0.0")
+        .to_string();
+
+    let entry = raw
+        .entry
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("index.js")
+        .to_string();
+    paths::validate_relative(&entry).map_err(|e| format!("plugin.json: entry: {e}"))?;
+
+    if let Some(style) = raw.style.as_deref() {
+        paths::validate_relative(style).map_err(|e| format!("plugin.json: style: {e}"))?;
+    }
+
+    if let Some(trust) = raw.trust.as_deref() {
+        if trust != "trusted" && trust != "sandboxed" {
+            return Err(format!(
+                "plugin.json: tru
+
+--- bundled ---
+//! Плагины: поиск, проверка манифеста, чтение файлов, горячая перезагрузка.
+//!
+//! Порядок источников (позже перекрывает раньше):
+//!
+//! 1. `bundled` — ресурсы Tauri (`resources/plugins/`), вшитые инсталлятором.
+//! 2. `exe_sibling` — папка `plugins` рядом с `.exe` (portable-сборка).
+//! 3. `user` — `%APPDATA%/com.aroma.ide/plugins`.
+//! 4. `dev` — `./plugins` вверх по дереву, только в dev-сборке.
+//!
+//! Что здесь важно:
+//!
+//! - **Один источник на плагин.** Раньше `plugins_scan` брал манифест из
+//!   последнего корня, а `plugins_read` искал файл по всем корням в обратном
+//!   порядке — при наличии плагина в `dev` и `user` `index.js` и `style.css`
+//!   могли прийти из разных папок. Теперь победивший корень определяется по
+//!   наличию `plugin.json` и используется для всех файлов плагина.
+//! - **Манифест проверяется до загр
+
+--- exe_sibling ---
+//! Плагины: поиск, проверка манифеста, чтение файлов, горячая перезагрузка.
+//!
+//! Порядок источников (позже перекрывает раньше):
+//!
+//! 1. `bundled` — ресурсы Tauri (`resources/plugins/`), вшитые инсталлятором.
+//! 2. `exe_sibling` — папка `plugins` рядом с `.exe` (portable-сборка).
+//! 3. `user` — `%APPDATA%/com.aroma.ide/plugins`.
+//! 4. `dev` — `./plugins` вверх по дереву, только в dev-сборке.
+//!
+//! Что здесь важно:
+//!
+//! - **Один источник на плагин.** Раньше `plugins_scan` брал манифест из
+//!   последнего корня, а `plugins_read` искал файл по всем корням в обратном
+//!   порядке — при наличии плагина в `dev` и `user` `index.js` и `style.css`
+//!   могли прийти из разных папок. Теперь победивший корень определяется по
+//!   наличию `plugin.json` и используется для всех файлов плагина.
+//! - **Манифест проверяется до загрузки.** Битый JSON, чужой `id`, пустое
+//!   `name`, отсутствующий `entry` — пл
+
+--- fn candidate ---
+>,
+    entry: Option<String>,
+    style: Option<String>,
+    trust: Option<String>,
+}
+
+#[derive(Debug)]
+struct ParsedManifest {
+    name: String,
+    version: String,
+    entry: String,
+    style: Option<String>,
+}
+
+#[derive(Default)]
+pub struct PluginState {
+    roots: Mutex<Option<Vec<PluginRoot>>>,
+}
+
+impl PluginState {
+    pub fn invalidate(&self) {
+        *self.roots.lock() = None;
+    }
+}
+
+fn candidate_roots<R: Runtime>(app: &AppHandle<R>) -> Vec<PluginRoot> {
+    let mut roots: Vec<PluginRoot> = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+
+    let mut push = |kind: &str, path: PathBuf| {
+        let canon = path.canonicalize().unwrap_or(path);
+        if seen.insert(canon.clone()) {
+            roots.push(PluginRoot {
+                kind: kind.to_string(),
+                path: canon.to_string_lossy().to_string(),
+            });
+        }
+    };
+
+    // 1. Ресурсы Tauri (проверяем оба варианта вложенности).
+    if let Ok(dir) = app.path().resource_dir() {
+        for sub in ["plugins", "resources/plugins"] {
+            let p = dir.join(sub);
+          
+
+--- app.path().resource_dir ---
+
+
+    let mut push = |kind: &str, path: PathBuf| {
+        let canon = path.canonicalize().unwrap_or(path);
+        if seen.insert(canon.clone()) {
+            roots.push(PluginRoot {
+                kind: kind.to_string(),
+                path: canon.to_string_lossy().to_string(),
+            });
+        }
+    };
+
+    // 1. Ресурсы Tauri (проверяем оба варианта вложенности).
+    if let Ok(dir) = app.path().resource_dir() {
+        for sub in ["plugins", "resources/plugins"] {
+            let p = dir.join(sub);
+            if p.is_dir() {
+                push("bundled", p);
+            }
+        }
+    }
+
+    // 2. Папка `plugins` рядом с .exe — portable-сборка.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let p = exe_dir.join("plugins");
+            if p.is_dir() {
+                push("exe_sibling", p);
+            }
+        }
+    }
+
+    // 3. Пользовательские плагины. Каталог создаётся здесь один раз, а не в
+    //    каждой команде чтения (раньше mkdir был на горячем пути).
+    if let Ok(dir) = app.path().app_config_dir()
+
+=== install.rs validate ===
+
+--- fn validate ---
+  ),
+            ))
+        }
+    }
+}
+
+/// Проверить манифест установленного плагина.
+///
+/// Использует ту же проверку, что и сканер плагинов: иначе можно установить
+/// то, что потом не загрузится.
+fn validate_manifest(dir: &Path, folder_name: &str) -> AppResult<(String, String, String)> {
+    let manifest_path = dir.join("plugin.json");
+    let text = crate::fs::read_text(&manifest_path, 1024 * 1024)?.content;
+    super::parse_manifest_for_install(folder_name, &text)
+}
+
+/// Распаковать архив во временный каталог.
+fn extract_archive<R: Read + Seek>(reader: R, dest: &Path) -> AppResult<usize> {
+    let mut zip = zip::ZipArchive::new(reader)
+        .map_err(|e| AppError::new(ErrorCode::InvalidArgument, format!("битый zip: {e}")))?;
+
+    if zip.len() > MAX_FILES {
+        return Err(AppError::new(
+            ErrorCode::InvalidArgument,
+            format!("в архиве {} файлов при лимите {MAX_FILES}", zip.len()),
+        ));
+    }
+
+    let mut total: u64 = 0;
+    let mut count = 0usize;
+
+=== version requirement in scan ===
+738: fn defaults_entry_and_version() {

@@ -1,0 +1,19 @@
+﻿LearnLWT | v1.0.0 | name=Learn LWT | provides= | requires=menu.api,explorer.api | outputs= | desc=Учебник: локальная вики проекта в меню «Помощь», редактируемая прямо в IDE
+bitcoin | v1.0.0 | name=Bitcoin Ticker | provides= | requires= | outputs= | desc=Курс биткоина и мини-график в правом нижнем углу
+editor | v1.3.0 | name=Editor | provides=editor.api@1.3.0 | requires= | outputs=opened,saved,activeChanged | desc=Редактор: вкладки, подсветка, мини-карта файла, автосохранение, вкладки с превью
+environments | v1.0.0 | name=Environments | provides= | requires= | outputs= | desc=Отдельное окружение на проект: свои версии Node, Python, компиляторов, Android SDK
+explorer | v1.3.0 | name=Explorer | provides=explorer.api@1.2.0 | requires= | outputs=rootChanged | desc=Дерево проекта: контекстные операции, фильтр, история проектов, наблюдение за файлами
+history | v1.1.0 | name=History | provides= | requires= | outputs= | desc=История событий IDE в стиле кибер-панк MMO-чата (прогресс, логи, LSP, плагины) + отмена правок и файловых операций по хешам
+hotkeys | v1.0.0 | name=Hotkeys | provides= | requires= | outputs= | desc=Управление горячими клавишами: список, переназначение, сброс
+image_viewer | v1.0.0 | name=Image Viewer | provides= | requires=explorer.api,editor.api | outputs= | desc=Картинки в проводнике открываются вкладкой как изображение; ПКМ — «Открыть как текст»
+lsp | v1.1.0 | name=Language Server | provides=lsp.api@1.1.0 | requires=editor.api,syntax.api | outputs=stateChanged,transition | desc=LSP-клиент: автодополнение и диагностика от rust-analyzer и typescript-language-server
+menubar | v1.1.0 | name=Menu Bar | provides=menu.api@1.1.0 | requires= | outputs= | desc=Верхнее меню: Файл / Правка / Вид / Помощь, подменю и история проектов
+plugins-manager | v1.1.0 | name=Plugin Manager | provides= | requires= | outputs= | desc=Плагины: список, установка из .zip, включение на горячую и группы (наборы плагинов)
+read_readme | v1.1.0 | name=Markdown Preview | provides= | requires=explorer.api,editor.api | outputs= | desc=ПКМ по .md в проводнике — открыть превью Markdown отдельной вкладкой
+snowfall | v1.0.0 | name=Snowfall | provides= | requires= | outputs= | desc=Ненавязчивый светящийся снег сверху: фон, который не мешает работе
+statusbar | v1.0.0 | name=Status Bar | provides= | requires= | outputs= | desc=Неоновый кибер-панк статусбар: активные операции из ProgressService с лоадером-нянкетом, ошибки с тултипом, индикатор LSP
+syntax | v1.0.0 | name=Syntax Core | provides=syntax.api@1.0.0 | requires= | outputs=changed | desc=Реестр языков и файловых типов: подсветка подключается плагинами
+syntax-extra | v1.0.0 | name=Syntax: Extra Formats | provides= | requires=syntax.api | outputs= | desc=Подсветка CSS, HTML, XML, Markdown, YAML, TOML, INI, diff, Shell, PowerShell, Python, Ruby, Lua, Go, C, C++, C#, Java, Kotlin, Swift, PHP, SQL
+syntax-js | v1.0.0 | name=JavaScript / TypeScript Syntax | provides= | requires=syntax.api | outputs= | desc=Подсветка JS, TS, JSX, TSX: шаблонные строки, регулярки, типы, декораторы
+syntax-rust | v1.0.0 | name=Rust Syntax | provides= | requires=syntax.api | outputs= | desc=Подсветка Rust: строки, лайфтаймы, макросы, атрибуты, вложенные комментарии
+terminal | v1.0.0 | name=Terminal | provides= | requires= | outputs= | desc=Интерактивный шелл на xterm.js: вкладки, перезапуск, история

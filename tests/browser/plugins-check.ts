@@ -236,6 +236,17 @@ async function loadPlugin(
         return commands.get(name)?.(args);
       },
       has: (name: string) => commands.has(name),
+      // Меню выполняет команды через `tryExecute` — так же, как ядро:
+      // без этого щелчок по пункту меню падал бы на отсутствующем методе.
+      async tryExecute(name: string, args?: unknown) {
+        const handler = commands.get(name);
+        if (!handler) return { ok: false, error: new Error(`команда не найдена: ${name}`) };
+        try {
+          return { ok: true, value: await handler(args) };
+        } catch (error) {
+          return { ok: false, error };
+        }
+      },
     },
     events: events ?? makeEvents(),
     ui: {
@@ -341,7 +352,12 @@ async function loadPlugin(
     capabilities: capabilities ?? makeCapabilities(),
     subscriptions: { add: () => ({ dispose() {} }), size: 0 },
     log: { info() {}, warn() {}, error() {}, debug() {} },
-    env: { dirs: async () => options?.env ?? {}, app: { version: 'test', logDir: null } },
+    env: {
+      dirs: async () => options?.env ?? {},
+      app: { version: 'test', logDir: null },
+      // `menubar` подписывает сочетания клавиш по платформе.
+      platform: { isMac: false },
+    },
   };
 
   await (module as { activate?: (c: unknown) => Promise<void> }).activate?.(ctx);
@@ -1168,7 +1184,12 @@ async function run(): Promise<void> {
     record('история: слот пристыкован к низу колонки (dock=bottom)', slotEl?.dataset.dock === 'bottom', slotEl?.dataset.dock ?? 'нет');
     record('история: регион bottom она больше не занимает', !ctx.ui.slots.some((s) => s.element.dataset.region === 'bottom'));
     record('история: кольцевой счётчик показан', Boolean(slotEl?.querySelector('.history-count')));
-    record('история: чипы типов есть', (slotEl?.querySelectorAll('.history-chips--type .history-chip').length ?? 0) >= 6);
+    const typeSelect = slotEl?.querySelector<HTMLSelectElement>('select.history-select--type') ?? null;
+    record(
+      'история: фильтр типа — select со всеми вариантами',
+      Boolean(typeSelect && typeSelect.tagName === 'SELECT' && typeSelect.options.length === 6),
+      typeSelect ? `${typeSelect.tagName} ${typeSelect.options.length}` : 'нет select',
+    );
 
     // События разных типов: info/success/warn/error/debug.
     events.emit('app:log', { level: 'info', target: 'plugin:test', message: 'информация' });
@@ -1215,13 +1236,18 @@ async function run(): Promise<void> {
     record('история: пауза остановила автоскролл', Math.abs((feed?.scrollTop ?? 0) - beforePausedScroll) <= 1, `${beforePausedScroll} → ${feed?.scrollTop}`);
     pauseBtn?.click();
 
-    // Фильтр по типу: только warn-строки.
-    const warnChip = slotEl?.querySelector<HTMLElement>('.history-chips--type [data-type="warn"]');
-    warnChip?.click();
+    // Фильтр по типу — select: выбираем warn и шлём change (как браузер).
+    if (typeSelect) {
+      typeSelect.value = 'warn';
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     await new Promise((resolve) => setTimeout(resolve, 20));
     const visibleTypes = new Set([...(slotEl?.querySelectorAll<HTMLElement>('.history-row') ?? [])].map((r) => r.dataset.type));
     record('история: фильтр по типу оставляет только выбранный', visibleTypes.size === 1 && visibleTypes.has('warn'), [...visibleTypes].join(','));
-    slotEl?.querySelector<HTMLElement>('.history-chips--type [data-type="all"]')?.click();
+    if (typeSelect) {
+      typeSelect.value = 'all';
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
 
     // Кнопка «очистить» опустошает ленту.
     slotEl?.querySelector<HTMLElement>('[data-action="clear"]')?.click();
@@ -1246,12 +1272,21 @@ async function run(): Promise<void> {
     record('история: строки из лог-файла разобраны', sessionRows.some((r) => (r.textContent ?? '').includes('сервер запущен') && r.dataset.type === 'info'));
     record('история: ERROR из лог-файла — error-строка', sessionRows.some((r) => (r.textContent ?? '').includes('диск недоступен') && r.dataset.type === 'error'));
 
-    // Фильтр по плагину (чип) и dispose снимает подписки.
-    slotEl?.querySelector<HTMLElement>('.history-chips--type [data-type="all"]')?.click();
+    // Фильтр по плагину (select) и dispose снимает подписки.
+    if (typeSelect) {
+      typeSelect.value = 'all';
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     await new Promise((resolve) => setTimeout(resolve, 10));
-    const testChip = slotEl?.querySelector<HTMLElement>('.history-chips--plugin [data-plugin="syntax"]');
-    record('история: чип плагина появился по событиям', Boolean(testChip));
-    testChip?.click();
+    const pluginSelect = slotEl?.querySelector<HTMLSelectElement>('select.history-select--plugin') ?? null;
+    record(
+      'история: вариант плагина появился по событиям',
+      Boolean(pluginSelect && [...pluginSelect.options].some((o) => o.value === 'syntax')),
+    );
+    if (pluginSelect) {
+      pluginSelect.value = 'syntax';
+      pluginSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     await new Promise((resolve) => setTimeout(resolve, 10));
     const pluginFiltered = new Set([...(slotEl?.querySelectorAll<HTMLElement>('.history-row') ?? [])].map((r) => r.dataset.plugin));
     record('история: фильтр по плагину работает', pluginFiltered.size === 1 && pluginFiltered.has('syntax'), [...pluginFiltered].join(','));
@@ -1594,6 +1629,80 @@ async function run(): Promise<void> {
     );
   } catch (error) {
     record('редактор: вкладка создана', false, String(error));
+  }
+
+  // --- Меню: «Файл → Недавние проекты» открывается по наведению ----------
+  //
+  // Регрессия: пункт объявлен с `dynamicSubmenu`, а стрелка и обработчик
+  // `mouseenter` вешались только при `submenu`. В итоге у пункта не было ни
+  // стрелки, ни подменю: наведение ничего не показывало.
+
+  try {
+    const menuStorage = makeStorage();
+    await menuStorage.set('recentProjects', ['C:\\work\\alpha', 'C:\\work\\beta']);
+
+    const menuCtx = await loadPlugin(
+      'menubar',
+      {
+        'core.fs': {
+          async stat() {
+            return { isFile: false, isDir: true };
+          },
+          async homeDir() {
+            return 'C:\\';
+          },
+        },
+      },
+      undefined,
+      undefined,
+      { storage: menuStorage },
+    );
+
+    // Проводник даёт меню историю проектов своей командой.
+    menuCtx.commands.register('explorer.recent', async () => ['C:\\work\\alpha', 'C:\\work\\beta']);
+
+    const bar = menuCtx.ui.slots.find((s) => s.element.querySelector('.menubar-trigger'));
+    const trigger = [...(bar?.element.querySelectorAll('.menubar-trigger') ?? [])].find(
+      (el) => el.textContent === 'Файл',
+    ) as HTMLElement | undefined;
+    trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const recent = [...document.querySelectorAll<HTMLElement>('.menubar-dropdown .menubar-item')].find(
+      (el) => el.textContent?.includes('Недавние проекты'),
+    );
+    record('меню: пункт «Недавние проекты» в списке', Boolean(recent));
+    record(
+      'меню: у «Недавних проектов» есть стрелка подменю',
+      Boolean(recent?.querySelector('.menubar-item-arrow')),
+    );
+
+    // Наводим мышь: подменю должно появиться со списком путей и открыть путь
+    // командой `menubar.file.openRecent`.
+    recent?.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const submenu = document.querySelector<HTMLElement>('.menubar-submenu');
+    record('меню: наведение открыло подменю', Boolean(submenu));
+    const labels = [...(submenu?.querySelectorAll('.menubar-item-label') ?? [])].map(
+      (el) => el.textContent,
+    );
+    record(
+      'меню: в подменю последние проекты',
+      labels.includes('C:\\work\\alpha') && labels.includes('C:\\work\\beta'),
+      labels.join(' | '),
+    );
+    const opened: string[] = [];
+    menuCtx.events.on('explorer:openProject', (payload) => {
+      opened.push(String((payload as { path?: string })?.path ?? ''));
+    });
+    const first = [...(submenu?.querySelectorAll<HTMLElement>('.menubar-item') ?? [])].find(
+      (el) => el.textContent?.includes('C:\\work\\alpha'),
+    );
+    first?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    record('меню: клик по пути открывает проект', opened[0] === 'C:\\work\\alpha', opened.join(', '));
+  } catch (error) {
+    record('меню: «Недавние проекты»', false, String(error));
   }
 
   render();

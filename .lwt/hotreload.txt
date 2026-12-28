@@ -1,0 +1,19 @@
+﻿34: use notify::Watcher;
+48: const HOT_RELOAD_DEBOUNCE: Duration = Duration::from_millis(300);
+601: pub fn start_hot_reload<R: Runtime>(app: AppHandle<R>) {
+613: let (tx, rx) = channel::<notify::Result<notify::Event>>();
+614: let mut watcher = match notify::recommended_watcher(move |res| {
+625: if let Err(e) = watcher.watch(Path::new(&root.path), notify::RecursiveMode::Recursive)
+645: // Debounce: редактор сохраняет файл несколькими записями.
+668: /// Сбросить накопленные id, если окно `HOT_RELOAD_DEBOUNCE` истекло.
+685: if hot_reload_due(started.elapsed()) {
+692: fn hot_reload_due(elapsed: Duration) -> bool {
+693: elapsed >= HOT_RELOAD_DEBOUNCE
+773: /// Debounce горячей перезагрузки: окно ~300 мс, а не 150.
+779: fn hot_reload_window_is_300ms() {
+780: assert_eq!(HOT_RELOAD_DEBOUNCE, Duration::from_millis(300));
+781: assert!(!hot_reload_due(Duration::from_millis(0)));
+782: assert!(!hot_reload_due(Duration::from_millis(150)));
+783: assert!(!hot_reload_due(Duration::from_millis(299)));
+784: assert!(hot_reload_due(Duration::from_millis(300)));
+785: assert!(hot_reload_due(Duration::from_millis(500)));

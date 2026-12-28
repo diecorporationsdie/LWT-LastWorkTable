@@ -714,6 +714,10 @@ export class FakeCapabilities {
           resolveWait(null);
         }, timeoutMs),
       };
+      // Как в настоящем `CapabilityRegistry`: `timeoutMs: 0` — «ждать без
+      // ограничения», а не «отказаться через нулевой таймер». Без этого
+      // редактор в тестах никогда не дожидался `syntax.api`.
+      if (timeoutMs <= 0) clearTimeout(waiter.timer);
       this.#waiters.add(waiter);
     });
   }

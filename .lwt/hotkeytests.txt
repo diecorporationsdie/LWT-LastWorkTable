@@ -1,0 +1,22 @@
+﻿tests/plugins-extra.test.mjs:2: * Тесты HotKeys, History и иконок проводника.
+tests/plugins-extra.test.mjs:6: * - **HotKeys**: переопределение не должно ломать чужую привязку, а сброс —
+tests/plugins-extra.test.mjs:65: // HotKeys
+tests/plugins-extra.test.mjs:68: test('hotkeys: список отдаёт все привязки ядра', async () => {
+tests/plugins-extra.test.mjs:69: const plugin = await load('hotkeys', {});
+tests/plugins-extra.test.mjs:72: const list = await plugin.ctx.commands.execute('hotkeys.list');
+tests/plugins-extra.test.mjs:78: test('hotkeys: переназначение требует существующую команду', async () => {
+tests/plugins-extra.test.mjs:79: const plugin = await load('hotkeys', {});
+tests/plugins-extra.test.mjs:82: () => plugin.ctx.commands.invoke('hotkeys.set', { command: 'nope.nothing', keys: 'Ctrl+Q' }),
+tests/plugins-extra.test.mjs:89: test('hotkeys: пустое сочетание снимает переопределение', async () => {
+tests/plugins-extra.test.mjs:90: const plugin = await load('hotkeys', {});
+tests/plugins-extra.test.mjs:94: await plugin.ctx.commands.execute('hotkeys.set', { command: 'test.cmd', keys: 'Ctrl+Q' });
+tests/plugins-extra.test.mjs:95: const count = await plugin.ctx.commands.execute('hotkeys.reset', { command: 'test.cmd' });
+tests/plugins-extra.test.mjs:101: test('hotkeys: пресеты доступны', async () => {
+tests/plugins-extra.test.mjs:102: const plugin = await load('hotkeys', {});
+tests/plugins-extra.test.mjs:103: const presets = await plugin.ctx.commands.execute('hotkeys.presets');
+tests/plugins-extra.test.mjs:110: test('hotkeys: переопределения переживают перезагрузку', async () => {
+tests/plugins-extra.test.mjs:113: const first = await load('hotkeys', {}, { storage });
+tests/plugins-extra.test.mjs:115: await first.ctx.commands.execute('hotkeys.set', { command: 'test.persist', keys: 'Ctrl+Alt+T' });
+tests/plugins-extra.test.mjs:118: const second = await load('hotkeys', {}, { storage });
+tests/plugins-extra.test.mjs:120: // Команда `hotkeys.list` читает `overrides` из хранилища при активации.
+tests/plugins-extra.test.mjs:121: const stored = await storage.get('overrides');

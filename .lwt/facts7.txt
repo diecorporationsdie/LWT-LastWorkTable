@@ -1,0 +1,88 @@
+﻿=== explorer:focus / explorer:blur ===
+src-tauri/resources/plugins/history/index.js:286:    ctx.events.on('explorer:focus', () => {
+src-tauri/resources/plugins/history/index.js:292:    ctx.events.on('explorer:blur', () => {
+
+=== app:log (JS) ===
+src-tauri/resources/plugins/history/index.js:435:  // лента: прогресс (ProgressService), логи (ctx.log / app:log), переходы LSP
+src-tauri/resources/plugins/history/index.js:648:  // `app:log` из Rust (предупреждения/ошибки бэкенда) — тоже строки ленты.
+src-tauri/resources/plugins/history/index.js:650:    ctx.events.on('app:log', (payload) => {
+src-tauri/resources/plugins/history/lib/entries.js:44: * Запись логов (включая `app:log` из Rust) → строка. `ctx.log` в рантайме
+src-tauri/resources/plugins/history/lib/format.js:22: * Тип события → тип строки MMO-чата. Уровни лога `app:log` (trace/debug/
+src-tauri/src/logging.rs:6://! 2 МБ и дублирует предупреждения/ошибки событием `app:log` — панель «Вывод»
+src-tauri/src/logging.rs:108:                    "app:log",
+src/core/log.ts:63: *   и файл лога получают событие `app:log`.
+src/core/log.ts:92:  /** Записать готовую запись (используется адаптером `app:log` из Rust). */
+src/main.ts:231:        'app:log',
+tests/browser/plugins-check.ts:1179:    events.emit('app:log', { level: 'info', target: 'plugin:test', message: 'информация' });
+tests/browser/plugins-check.ts:1180:    events.emit('app:log', { level: 'warn', target: 'plugin:test', message: 'предупреждение' });
+tests/browser/plugins-check.ts:1181:    events.emit('app:log', { level: 'error', target: 'plugin:test', message: 'ошибка' });
+tests/browser/plugins-check.ts:1182:    events.emit('app:log', { level: 'debug', target: 'plugin:test', message: 'отладка' });
+tests/browser/plugins-check.ts:1207:    for (let i = 0; i < 25; i++) events.emit('app:log', { level: 'info', target: 'plugin:масс', message: `строка ${i}` });
+tests/browser/plugins-check.ts:1218:    for (let i = 0; i < 5; i++) events.emit('app:log', { level: 'info', target: 'plugin:масс', message: `пауза ${i}` });
+tests/browser/showcase.ts:424:  events.emit('app:log', { level: 'info', target: 'plugin:editor', message: 'файл открыт: src/main.rs', time: now() });
+tests/browser/showcase.ts:427:  events.emit('app:log', { level: 'warn', target: 'plugin:explorer', message: 'каталог node_modules пропущен: нет прав на чтение', time: now() });
+tests/browser/showcase.ts:428:  events.emit('app:log', { level: 'error', target: 'plugin:lsp', message: 'LSP rust: сервер завершился с кодом 101', time: now() });
+tests/browser/showcase.ts:429:  events.emit('app:log', { level: 'debug', target: 'plugin:editor', message: 'мини-карта обновлена за 8.2 мс', time: now() });
+tests/history.test.mjs:92:test('history-формат: записи лога и app:log → строки с типами', () => {
+tests/history.test.mjs:142:test('history: события app:log и l
+=== app:launch-path ===
+src-tauri/resources/plugins/explorer/index.js:1639:    ctx.events.on('app:launch-path', () => {
+
+=== logging.rs ===
+use log::{Level, LevelFilter, Log, Metadata, Record};
+const MAX_BYTES: u64 = 2 * 1024 * 1024;
+const KEEP: usize = 2;
+fn rotate(&self) {
+.map(|m| m.len() > MAX_BYTES)
+self.rotate();
+LevelFilter::Debug
+LevelFilter::Info
+const NOISY_TARGETS: &[&str] = &[
+NOISY_TARGETS
+=== envFor use in terminal? ===
+src-tauri/resources/plugins/environments/index.js:120:    ctx.events.emit('environment:changed', {
+src-tauri/resources/plugins/environments/index.js:240:    ctx.commands.register('env.envFor', (raw) => {
+tests/ui-features.test.mjs:464:  const env = await plugin.ctx.commands.execute('env.envFor', 'node-22');
+tests/ui-features.test.mjs:480:  const env = await plugin.ctx.commands.execute('env.envFor', 'py');
+tests/ui-features.test.mjs:492:  const env = await plugin.ctx.commands.execute('env.envFor', null);
+tests/ui-features.test.mjs:502:  const event = plugin.ctx.events.log.find((e) => e.event === 'environment:changed');
+
+=== editor fonts/autosave ===
+const AUTOSAVE_DELAY_MS = 700;
+const NO_AUTOSAVE_EXT = new Set(['md', 'txt', 'log', 'csv']);
+=== CSP ===
+default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://api.coingecko.com
+=== style element attr ===
+=== window counter ===
+impl WindowCounter {
+    /// Метка для следующего окна: `main`, `main-2`, `main-3`…
+    ///
+    /// Первое окно остаётся `main`: на эту метку завязаны заголовок окна и
+    /// восстановление раскладки, и менять её значило бы ломать совместимость
+    /// с уже сохранёнными настройками.
+    pub fn next_label(&self) -> String {
+        let n = self
+            .next
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if n == 0 {
+            "main".to_string()
+        } else {
+            format!("main-{}", n + 1)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_label_is_human_readable() {
+        assert!(MENU_LABEL.contains("LAST WORK TABLE"));
+        assert!(!MENU_LABEL.contains('%'));
+    }
+
+    #[test]
+    fn registry_keys_target_expected_classes() {
+        assert!(DIR_KEY.contains("Directory\\shell"));
+        assert!(FILE_KEY.

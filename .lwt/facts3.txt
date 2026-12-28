@@ -1,0 +1,463 @@
+﻿
+=== waitFor ===
+y. Это ключевая вещь для DX: порядок
+   * активации зависит от графа зависимостей, а `requires` покрывает не всё
+   * (опциональные зависимости, плагины, установленные позже). Без такого
+   * ожидания автор плагина пишет `setTimeout(retry, 100)`.
+   *
+   * `timeoutMs = 0` — ждать бессрочно.
+   */
+  waitFor<T = unknown>(
+    capabilityId: string,
+    options: { version?: string; timeoutMs?: number } = {},
+  ): Promise<CapabilityHandle<T> | null> {
+    const existing = this.find<T>(capabilityId);
+    if (existing) return Promise.resolve(existing);
+
+    const timeoutMs = options.timeoutMs ?? 10_000;
+    return new Promise<CapabilityHandle<T> | null>((resolve) => {
+      const waiter = {
+        capabilityId,
+        version: options.version,
+        resolve: resolve as (h: CapabilityHandle<unknown> | null) => void,
+        timer: setTimeout(() => {
+          this.waiters.delete(waiter);
+          resolve(null);
+        }, timeoutMs),
+      };
+      if (timeoutMs <= 0) clearTimeout(waiter.timer);
+      this.waiters.add(waiter);
+    });
+  }
+
+  /** Подписка на появление/исчезновение провайдеров — без polling. */
+  onDidChange(listener: (change: CapabilityChange) => void): Disposable {
+    this.changeListeners.add(listener);
+    return toDisposable(() => this.changeListeners.delete(listener));
+  }
+
+  handle<T = unknown>(pluginId: string, capabilityId: string): CapabilityHandle<T> | null {
+    const record = this.providers.get(key(pluginId, capabilityId));
+    return record ? new CapabilityHandleImpl<T>(record) : null;
+  }
+
+  find<T = unknown>(capabilityId: string): CapabilityHandle<T> | null {
+    const list = this.providersOf<T>(capabilityId);
+    return list[0] ?? null;
+  }
+
+  providersOf<T = unknown>(capabilityId: string): CapabilityHandle<T>[] {
+    const keys = this.byCapability.get(capabilityId);
+    if (!keys) return [];
+    const out: CapabilityHandle<T>[] = [];
+    for (const k of keys) {
+      const record = this.providers.get(k);
+      if (record?.alive) out.push(new CapabilityHandleImpl<T>(record));
+    }
+    return out;
+  }
+
+  list(): CapabilityDescriptor[] {
+    return [...this.providers.values()]
+      .filter((r) => r.alive)
+      .map((r) => ({
+        pluginId: r.pluginId,
+        capabilityId: r.capabilityId,
+        version: r.version,
+        description: r.description,
+      }))
+      .sort((a, b) => a.capabilityId.localeCompare(b.capabilityId));
+  }
+
+  satisfiesRequirement(capabilityId: string, versionRange?: string): boolean {
+    const keys = this.byCapability.get(capabilityId);
+    if (!keys || keys.size === 0) return false;
+    if (!versionRange) {
+      for (const k of keys) {
+        if (this.providers.get(k)?.alive) return true;
+      }
+      return false;
+    }
+    for (const k of keys) {
+      const record = this.providers.get(k);
+      if (record?.alive && satisfies(record.version, versionRange)) return true;
+    }
+    ret
+
+=== capability.ts ===
+import type { Disposable } from '../disposable';
+
+export interface CapabilityDescriptor {
+  readonly pluginId: string;
+  readonly capabilityId: string;
+  readonly version: string;
+  readonly description?: string;
+}
+
+export interface CapabilityHandle<T = unknown> extends Disposable {
+  readonly pluginId: string;
+  readonly capabilityId: string;
+  readonly version: string;
+  readonly api: T;
+  readonly alive: boolean;
+  onRemoved(listener: () => void): Disposable;
+}
+
+export type CapabilityMutator<T = unknown, R = unknown> = (
+  api: T,
+) => R | Disposable | void | Promise<R | Disposable | void>;
+
+/** Изменение набора провайдеров: подписка вместо polling. */
+export type CapabilityChange =
+  | {
+      readonly type: 'provided';
+      readonly pluginId: string;
+      readonly capabilityId: string;
+      readonly version: string;
+    }
+  | {
+      readonly type: 'removed';
+      readonly pluginId: string;
+      readonly capabilityId: string;
+    };
+
+
+=== syntax TOKEN_TYPES ===
+сен отдельно, потому что и нормализация, и сканер
+ * нужны в нескольких местах и не должны расходиться в поведении.
+ */
+
+/** @typedef {{ start: number; end: number; type: string }} Token */
+
+import { TOKEN_TYPES, TOKEN_TYPE_SET } from './registry.js';
+
+/** @typedef {(typeof TOKEN_TYPES)[number]} TokenType */
+
+/** @param {string} s */
+export function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Привести токены провайдера к безопасному виду.
+ *
+ * Провайдер может вернуть пересекающиеся диапазоны, выйти за пределы строки
+ * или отдать неизвестный тип. Редактор не должен на этом ломаться: обрезаем,
+ * сортируем, выбрасываем пересечения.
+ *
+ * @param {Token[]} tokens
+ * @param {number} length
+ * @returns {Token[]}
+ */
+export function sanitizeTokens(tokens, length) {
+  if (!Array.isArray(tokens) || tokens.length === 0) return [];
+  co
+
+=== autosave ===
+18: const AUTOSAVE_DELAY_MS = 700;
+21: const STORAGE_AUTOSAVE = 'autosave';
+24: const NO_AUTOSAVE_EXT = new Set(['md', 'txt', 'log', 'csv']);
+34: * @property {boolean} autosave
+57: #autosave = true;
+446: setAutosave(enabled) {
+447: this.#autosave = enabled;
+448: void this.#ctx.storage.set(STORAGE_AUTOSAVE, enabled);
+452: get autosave() {
+453: return this.#autosave;
+458: const stored = await this.#ctx.storage.get(STORAGE_AUTOSAVE);
+459: if (typeof stored === 'boolean') this.#autosave = stored;
+520: if (!this.#autosave) return;
+524: if (NO_AUTOSAVE_EXT.has(ext)) return;
+531: }, AUTOSAVE_DELAY_MS);
+644: autosave: this.#autosave,
+
+=== image formats ===
+NOT FOUND: FORMATS
+image token: MAX_BYTES
+image token: 32 * 1024
+image token: MAX_BYTES
+image token: MAX_BYTES
+image token: image.open
+image token: image.open
+image token: image.formats
+15: * 2. **Текст.** Иногда «картинка» — это SVG, который надо прочитать, или
+41: * Список намеренно узкий: `svg` включён (это изображение), но `ico` и `webp`
+44: const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'ico', 'avif', 'svg']);
+47: const MAX_BYTES = 32 * 1024 * 1024;
+60: svg: 'image/svg+xml',
+81: * Размер в человекочитаемом виде: «1.2 МБ».
+84: function formatSize(bytes) {
+88: return `${(bytes / 1024 / 1024).toFixed(2)} МБ`;
+139: if (typeof stat.size === 'number' && stat.size > MAX_BYTES) {
+141: `Файл больше ${formatSize(MAX_BYTES)} — просмотр не откроется.`,
+160: const ext = extOf(path);
+189: meta.textContent = `${baseName(path)} · ${formatSize(size)}`;
+251: img.style.maxWidth = '100%';
+252: img.style.maxHeight = '100%';
+258: img.style.maxWidth = 'none';
+259: img.style.maxHeight = 'none';
+272: zoom = zoom === 0 ? 0.75 : Math.max(zoom / 1.25, 0.1);
+286: // `ext` пока не используется в разметке, но пригодится для SVG-режима;
+297: * Нужно для SVG и для файлов с неверным расширением: иногда «картинка» —
+349: // выглядит странно, но именно этого иногда и хотят (SVG, битые файлы).
+455: ctx.commands.register('image.formats', () => [...IMAGE_EXT], 'Форматы картинок'),
+
+=== env usage by other plugins ===
+src-tauri\resources\plugins\menubar\index.js 869: { label: 'Окружения проекта', command: 'env.open' },
+
+=== history app:log / log ===
+272: undoBinding = ctx.keybindings.register('Ctrl+Z', 'history.undoOperation', {
+396: ctx.commands.register('history.undo', async () => {
+428: ctx.commands.register('history.undoOperation', () => undoFileOperation(),
+435: // лента: прогресс (ProgressService), логи (ctx.log / app:log), переходы LSP
+439: const MAX_ROWS = 2000;
+440: const rows = new RingBuffer(MAX_ROWS);
+549: while (feed.childElementCount > MAX_ROWS) feed.firstElementChild?.remove();
+568: if (countLabel) countLabel.textContent = `${rows.size} / ${MAX_ROWS}`;
+629: const coreLog = /** @type {any} */ (await ctx.services.get('core.log'));
+630: if (coreLog && typeof coreLog.onDidLog === 'function') {
+632: coreLog.onDidLog((/** @type {any} */ record) => {
+646: ctx.log.warn('history: core.log недоступен', error);
+648: // `app:log` из Rust (предупреждения/ошибки бэкенда) — тоже строки ленты.
+650: ctx.events.on('app:log', (payload) => {
+856: ctx.commands.register('lifecycle.rows', () => rows.toArray(), 'История событий: строки ленты'),
+859: ctx.commands.register('lifecycle.stats', () => {
+864: return { rows: all.length, capacity: MAX_ROWS, byType, paused, typeFilter, pluginFilter };
+868: ctx.commands.register('lifecycle.pause', (/** @type {unknown} */ value) => {
+882: ctx.commands.register('lifecycle.clear', () => {
+890: ctx.commands.register('lifecycle.info', () => ({
+892: maxRows: MAX_ROWS,
+
+=== zip limits ===
+33: const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+34: /// Предел распакованного размера: защита от «zip-бомбы».
+35: const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
+37: const MAX_FILES: usize = 5000;
+233: "распакованный размер превысил {} МБ",
+280: "архив {size} байт при лимите {} МБ",
+
+=== lsp:transition payload ===
+ates.get(languageId);
+    const pid = options.pidOverride !== undefined ? options.pidOverride : (servers.get(languageId)?.pid ?? null);
+    const next = {
+      ready: status === 'ready',
+      status,
+      pid: status === 'ready' || status === 'starting' ? pid : null,
+      ...(error ? { error } : {}),
+      ...(entry?.command ? { command: entry.command } : {}),
+      languageId,
+    };
+    states.set(languageId, next);
+    if (options.quiet) return next;
+    publishState();
+    // Строка перехода: уровень error для ошибок — history покрасит красным.
+    const line = `LSP ${languageId}: ${previous?.status ?? 'нет'} → ${status}${next.pid ? ` (pid ${next.pid})` : ''}${error ? ` — ${error}` : ''}`;
+    if (status === 'error') ctx.log.error(line);
+    else ctx.log.info(line);
+    ctx.events.emit('lsp:transition', {
+      languageId,
+      from: previous?.status ?? null,
+      to: status,
+      status,
+      pid: next.pid,
+      error,
+      message: line,
+      at: Date.now(),
+    });
+    void ctx.io.publish('transition', { languageId, from: previous?.status ?? null, to: status, pid: next.pid, error });
+    return next;
+  }
+
+  /** Перезапустить все серверы (после смены проекта или конфигурации). */
+  async function restartAll() {
+    const handle = await ctx.progress.begin('Перезап
+
+=== src-tauri/src tree ===
+error.rs
+fs/
+  mod.rs
+  search.rs
+  watch.rs
+lib.rs
+logging.rs
+main.rs
+paths.rs
+plugins/
+  install.rs
+  mod.rs
+proc.rs
+pty.rs
+serial.rs
+shell.rs
+storage.rs
+stream.rs
+testutil.rs
+utf8.rs
+
+=== code-map ===
+31: const FULL_WIDTH_CHARS = 80;
+40: const MAX_DRAWN_LINES = 4000;
+285: const width = Math.max(1, Math.floor(rect.width));
+289: const pxW = Math.max(1, Math.floor(width * this.#dpr));
+291: if (canvas.width !== pxW) canvas.width = pxW;
+303: const step = Math.max(1, Math.ceil(total / MAX_DRAWN_LINES));
+304: const usable = Math.max(1, width - PADDING_X * 2);
+305: const rowHeight = Math.max(MIN_BAR_PX, height / (total / step));
+307: for (let index = 0; index < total; index += step) {
+314: const ratio = Math.min(1, Math.max(0.06, source.length / FULL_WIDTH_CHARS));
+315: const barWidth = Math.max(MIN_BAR_PX, Math.min(usable - indent, ratio * usable));
+css 162: * Ширина — как у нумерации (52px), чтобы полосы читались как одна колонка
+css 168: width: 52px;
+css 225: width: 52px;
+
+=== notify default ===
+
+=== notify ===
+ный экземпляр на приложение: уведомления и модалки нужны каждому
+ * плагину, но слой должен быть общий, иначе три плагина дают три стиля и три
+ * разных z-index.
+ */
+class FeedbackLayer {
+  private readonly toasts: HTMLElement;
+  private readonly modals: HTMLElement;
+  private readonly stack = new Map<string, ToastEntry>();
+  private counter = 0;
+
+  constructor(overlay: HTMLElement, private readonly zpool: ZIndexPool) {
+    this.modals = document.createElement('div');
+    this.modals.className = 'ide-modals';
+    this.modals.dataset.pluginId = 'core';
+
+    this.toasts = document.createElement('div');
+    this.toasts.className = 'ide-toasts';
+    this.toasts.dataset.pluginId = 'core';
+    this.toasts.setAttribute('aria-live', 'polite');
+
+    overlay.append(this.modals, this.toasts);
+  }
+
+  notify(message: string, options: NotifyOptions = {}): Disposable {
+    const level = options.level ?? 'info';
+    const timeoutMs = options.timeoutMs ?? (level === 'error' ? 8000 : 3500);
+    const id = `toast-${++this.counter}`;
+
+    const el = document.createElement('div');
+    el.className = `ide-toast ide-toast-${level}`;
+    el.dataset.toastId = id;
+    el.setAttribute('role', level === 'error' ? 'alert' : 'status');
+
+    const text = document.createElement('span');
+    text.className = 'ide-toast-text';
+    text.textContent = message;
+    el.appendChild(text);
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'ide-toast-close';
+    close.textContent = '×';
+    close.title = 'Закрыть';
+    close.setAttribute('aria-label', 'Закрыть уведомление');
+    el.appendChild(close);
+
+    const entry: ToastEntry = { el, timer: null };
+    cons
+
+=== mount scroll default ===
+
+=== mountSlot ===
+keyof HTMLElementTagNameMap>(tag: K): HTMLElementTagNameMap[K] {
+    return this.element.ownerDocument.createElement(tag);
+  }
+
+  addSlot(options: SlotOptions = {}): SlotHandle {
+    return this.host.mountSlot(this.pluginId, this.region, this.element, options);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.element.remove();
+  }
+}
+
+interface ToastEntry {
+  readonly el: HTMLElement;
+  timer: number | null;
+}
+
+interface ModalHandle {
+  readonly body: HTMLElement;
+  attachActions(spec: {
+    confirmLabel: string;
+    cancelLabel: string;
+    danger: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+  }): void;
+  onEscape(handler: () => void): void;
+  onEnter(handler: () => void): void;
+  focusPrimary(): void;
+  dispose(): void;
+}
+
+/**
+ * Единственный экземпляр на приложение: уведомления и модалки нужны каждому
+ * плагину, но слой должен быть общий, иначе три плагина дают три стиля и три
+ * разных z-index.
+ */
+class FeedbackLayer {
+  private readonly toasts: HTMLElement;
+  private readonly modals: HTMLElement;
+  private readonly stack = new Map<string, ToastEntry>();
+  private counter = 0;
+
+  constructor(overlay: HTMLElement, private readonly zpool: ZIndexPool) {
+    this.modals = document.createElement('div');
+    this.modals.className = 'ide-modals';
+    this.modals.dataset.pluginId = 'core';
+
+    this.toasts = document.createElement('div');
+    this.toasts.className = 'ide-toasts';
+    this.toasts.dataset.pluginId = 'core';
+    this.toasts.setAttribute('aria-live', 'polite');
+
+    overlay.append(this.modals, this.toasts);
+  }
+
+  notify(message: string, options: NotifyOptions = {}): Disposable {
+    const level = optio
+
+=== terminal shell/env ===
+441: 'terminal.setShell',
+
+=== plugins-manager commands/help ===
+42: const STORAGE_GROUPS = 'plugin-groups';
+87: let activeTab = TAB_ALL;
+100: const saved = /** @type {any} */ (await ctx.storage.get(STORAGE_GROUPS, {})) ?? {};
+114: activeTab = typeof saved.activeTab === 'string' ? saved.activeTab : TAB_ALL;
+118: await ctx.storage.set(STORAGE_GROUPS, { groups, activeTab });
+187: class="aroma-plugins__tab${activeTab === id ? ' aroma-plugins__tab--active' : ''}"
+188: aria-selected="${activeTab === id}"
+215: const group = activeTab === TAB_ALL ? null : groupById(activeTab);
+247: const group = activeTab === TAB_ALL ? null : groupById(activeTab);
+259: ...(activeTab === TAB_ALL
+287: : `<select class="aroma-plugins__group-select" data-group-of="${esc(item.id)}"
+453: const group = { id: `group-${Date.now()}`, name: name.trim(), plugins: [] };
+455: activeTab = group.id;
+462: const group = groupById(activeTab);
+486: const group = groupById(activeTab);
+496: activeTab = TAB_ALL;
+533: const group = groupById(activeTab);
+682: activeTab = tabId;
+717: void setMembership(memberId, activeTab, /** @type {HTMLInputElement} */ (input).checked);
+722: const pluginId = input.getAttribute('data-group-of');
+750: ctx.commands.register('plugins.open', async () => {
+765: ctx.keybindings.register('Ctrl+Shift+P', 'plugins.open', {
+771: ctx.commands.register('plugins.installZip', async () => {
+785: ctx.commands.register('plugins.activateGroup', async (groupId) => {
+788: const previous = activeTab;
+789: activeTab = typeof groupId === 'string' ? groupId : previous;
+790: if (!groupById(activeTab)) {
+791: activeTab = previous;
+795: return activeTab;
+801: ctx.commands.register('plugins.groups', async () => {

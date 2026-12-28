@@ -1,0 +1,16 @@
+﻿== bitcoin
+23: * Регион `overlay` + `position: fixed` в правом нижнем углу. Не `bottom`:
+26: * Слоту НЕ передаётся `position: 'fixed'`: эта опция означает «центрированная
+28: * `fixed`-потомков (его центрирует `transform`), и карточка привязывалась к
+258: // Регион `overlay` — единственный, который не занимает места в раскладке.
+260: // Опцию `position: 'fixed'` НЕ передаём. У слота она означает не «поверх
+262: // containing block-ом для `fixed`-потомков и обрезает их своим `overflow`.
+267: const slot = await ctx.ui.slot('overlay', { scroll: false });
+274: // `z-index` не задаём намеренно: у `fixed`-элемента с `z-index: auto` своя
+278: 'position: fixed',
+== snowfall
+13: * - слой `pointer-events: none` — клики проходят сквозь;
+62: 'position: fixed',
+66: 'pointer-events: none',
+== statusbar
+116: const slot = await ctx.ui.slot('statusbar', { scroll: false });

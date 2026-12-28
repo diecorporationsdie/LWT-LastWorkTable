@@ -1,0 +1,14 @@
+﻿=== explorer:deleted
+
+=== explorer:created
+
+=== explorer:renamed
+
+=== explorer:changed
+src-tauri/resources/plugins/explorer/index.js:938:    this.#ctx.events.emit('explorer:changed', { path: target, kind: 'created' });
+src-tauri/resources/plugins/explorer/index.js:1050:    this.#ctx.events.emit('explorer:changed', { path: target, kind: 'renamed', from: path });
+src-tauri/resources/plugins/explorer/index.js:1070:    this.#ctx.events.emit('explorer:changed', { path, kind: 'removed' });
+
+=== explorer:fsChanged
+src-tauri/resources/plugins/explorer/index.js:1418:    this.#ctx.events.emit('explorer:fsChanged', { changes });
+

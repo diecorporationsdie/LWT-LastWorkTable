@@ -1,0 +1,169 @@
+﻿lib 64: .setup(|app| {
+lib 98: app.manage(shell::WindowCounter::default());
+lib 100: app.state::<shell::WindowCounter>()
+lib 108: plugins::start_hot_reload(handle);
+lib 112: // Установщик ставит его сам (см. `windows/hooks.nsh`). Здесь —
+
+=== parse_manifest tail ===
+    folder_id: &str,
+    json: &str,
+) -> AppResult<(String, String, String)> {
+    let parsed = parse_manifest(folder_id, json)
+        .map_err(|e| AppError::new(ErrorCode::InvalidArgument, e))?;
+    Ok((folder_id.to_string(), parsed.name, parsed.version))
+}
+
+/// Собирает плагины. Никогда не падает целиком: один битый плагин не должен
+/// лишать пользователя остальных.
+fn scan<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &PluginState,
+) -> (Vec<PluginEntry>, Vec<PluginDiagnostic>) {
+    let mut entries: Vec<PluginEntry> = Vec::new();
+    let mut diagnostics: Vec<PluginDiagnostic> = Vec::new();
+
+    for root in roots(app, state) {
+        let root_path = PathBuf::from(&root.path);
+        let readdir = match std::fs::read_dir(&root_path) {
+            Ok(rd) => rd,
+            Err(e) => {
+                log::warn!("{}: {e}", root.path);
+                continue;
+            }
+        };
+
+        for entry in readdir.flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let Some(id) = dir.file_name().and_then(|s| s.to_str()).map(String::from) else {
+                continue;
+            };
+
+            let manifest_path = dir.join("plugin.json");
+            let manifest_json = match fs::read_text(&manifest_path, MAX_MANIFEST_BYTES) {
+                Ok(f) => f.content,
+                Err(_) => {
+                    // Папка без манифеста — это не плагин (например `README`),
+                    // поэтому в диагностику не попадает.
+                    continue;
+                }
+            };
+
+            let parsed = parse_manifest(&id, &manifest_json);
+
+            let entry_file = parsed.as_ref().ok().map(|m| dir.join(&m.entry));
+            let entry_exists = entry_file.as_ref().map(|
+353: let entry_exists = entry_file.as_ref().map(|p| p.is_file()).unwrap_or(false);
+353: let entry_exists = entry_file.as_ref().map(|p| p.is_file()).unwrap_or(false);
+360: let (valid, error) = match (&parsed, entry_exists) {
+364: Some(format!("файл входа не найден: {}", m.entry)),
+364: Some(format!("файл входа не найден: {}", m.entry)),
+392: entry: entry_exists.then(|| {
+
+=== explorer focus emits? ===
+1019: input.addEventListener('blur', () => {
+
+=== explorer container focus handlers ===
+idx -1
+
+=== app:launch-path anywhere ===
+(none)
+
+=== tauri event listen in main ===
+230: unlistenLog = await listen<{ level: string; target: string; message: string }>(
+272: unlistenPlugins = await listen<{ ids: string[] }>('plugins:changed', (event) => {
+
+=== Platform.isInside ===
+is.isWindows ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase() : (a: string, b: string) => a === b;
+    if (cmp(r, p)) return '';
+    const prefix = `${r}${this.sep}`;
+    if (this.isWindows ? p.toLowerCase().startsWith(prefix.toLowerCase()) : p.startsWith(prefix)) {
+      return p.slice(prefix.length);
+    }
+    return null;
+  }
+
+  /** `true`, если путь — предок или совпадает. */
+  isInside(root: string, path: string): boolean {
+    return this.relative(root, path) !== null;
+  }
+}
+
+export interface EnvironmentService {
+  readonly info: AppInfo;
+  readonly platform: Platform;
+  dirs(): Promise<AppDirs>;
+}
+
+export class CoreEnvironment implements EnvironmentService {
+  readonly platform: Platform;
+
+  constructor(readonly info: AppInfo) {
+    this.platform = new Platform(info);
+  }
+
+  async dirs(): Promise<AppDirs> {
+    if (!isTauri()) {
+      return {
+        home: null,
+  
+
+=== manifest type in capabilities (EditorApi keys) ===
+export interface EditorApi {
+  readonly version: string;
+  open(path: string, options?: { name?: string; line?: number }): Promise<void>;
+  close(path: string): Promise<void>;
+  save(): Promise<boolean>;
+  saveAll(): Promise<number>;
+  reload(path: string): Promise<boolean>;
+  getActive(): string | null;
+  listTabs(): EditorTabInfo[];
+  revealLine(path: string, line: number): void;
+  setLanguage(path: string, languageId: string): boolean;
+  /** Опубликовать диагностику для файла. */
+  setDiagnostics(path: string, diagnostics: readonly EditorDiagnostic[]): void;
+  getDiagnostics(path: string): readonly EditorDiagnostic[];
+  /**
+   * Подключить провайдер автодополнения (обычно LSP).
+   *
+   * Без провайдера редактор дополняет по словам документа — это работает
+   * всегда и не требует установленного языкового сервера.
+   */
+  setCompletionProvider(provider: CompletionProvider | null): void;
+}
+
+// ---------------------------------------------------------------------------
+// menu.api — верхнее меню
+// ---------------------------------------------------------------------------
+
+export in
+
+=== explorer.api JSDoc ===
+адал бы при клике.
+   */
+  const api = {
+    version: '1.2.0',
+    /**
+     * @param {{
+     *   label: string;
+     *   when?: (info: { path: string; isDir: boolean; name: string }) => boolean;
+     *   run: (info: { path: string; isDir: boolean; name: string }) => void;
+     * }} spec
+     */
+    addMenuItem(spec) {
+      return tree.addMenuItem(spec, ctx.manifest.id);
+    },
+    /**
+     * Перехватить открытие файла (картинки, PDF, что угодно).
+     *
+     * @param {(info: { path: string; name: string; isDir: boolean }) => boolean} handle
+     */
+    addOpenHandler(handle) {
+      return tree.addOpenHandler(handle, ctx.manifest.id);
+    },
+    /** Корень открытого проекта или `null`. */
+    rootPath: () => tree.rootPath,
+    /** История проектов, самые свежие первыми. */
+    recentProje

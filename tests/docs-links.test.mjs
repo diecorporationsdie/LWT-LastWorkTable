@@ -95,15 +95,16 @@ test('docs: все относительные ссылки и картинки �
   assert.deepEqual(broken, [], `битые ссылки:\n${broken.join('\n')}`);
 });
 
-test('docs: обе копии README существуют и описывают одни и те же плагины', () => {
-  const a = readFileSync(rootReadme(), 'utf8');
-  const b = readFileSync(join(readmeDir, 'README.md'), 'utf8');
-  // Набор имён плагинов из таблицы обязан совпадать (таблица может быть
-  // отформатирована чуть иначе, но список строк `| \`id\`` общий).
-  const ids = (text) =>
-    [...text.matchAll(/^\|\s*`([A-Za-z0-9_-]+)`\s*\|/gm)].map((m) => m[1]).sort();
-  assert.deepEqual(ids(a), ids(b), 'таблицы встроенных плагинов в двух README разошлись');
-  assert.ok(ids(a).length >= 15, `в таблице плагинов только ${ids(a).length} строк`);
+test('docs: корневой README ведёт к каждому документу readme/', () => {
+  const text = readFileSync(rootReadme(), 'utf8');
+  // У readme/README.md больше нет: корневой README — единственная витрина,
+  // а справочники живут рядом. Витрина обязана ссылаться на все пять.
+  for (const name of ['plugins-quick.md', 'plugins.md', 'architecture.md', 'build.md', 'api-audit.md']) {
+    assert.ok(
+      text.includes(`(readme/${name})`),
+      `корневой README не ссылается на readme/${name}`,
+    );
+  }
 });
 
 test('docs: скриншоты README существуют и не пустые', () => {
@@ -125,7 +126,7 @@ test('docs: все markdown-файлы readme/ — UTF-8 без BOM', () => {
 });
 
 test('docs: обязательные документы на месте', () => {
-  for (const name of ['architecture.md', 'build.md', 'plugins.md', 'plugins-quick.md', 'api-audit.md', 'README.md']) {
+  for (const name of ['architecture.md', 'build.md', 'plugins.md', 'plugins-quick.md', 'api-audit.md']) {
     assert.ok(existsSync(join(readmeDir, name)), `нет readme/${name}`);
   }
 });

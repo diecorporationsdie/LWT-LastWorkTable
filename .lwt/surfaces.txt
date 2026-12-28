@@ -1,0 +1,76 @@
+﻿## LearnLWT
+commands: wiki.open, wiki.newPage, wiki.pages
+emits: wiki:changed
+listens: explorer:rootChanged
+## bitcoin
+commands: bitcoin.toggle, bitcoin.refresh, bitcoin.state
+emits: 
+listens: 
+## editor
+commands: 
+emits: editor:opened, editor:closed, editor:reloaded, editor:saved, editor:activeChanged, editor:changed
+listens: explorer:fileOpen, editor:diagnostics, explorer:rootChanged, syntax:changed
+## environments
+commands: env.list, env.create, env.addTool, env.removeTool, env.activate, env.deactivate, env.remove, env.envFor, env.collapse, env.tools, env.open
+emits: environment:changed
+listens: 
+## explorer
+commands: explorer.openProject, explorer.closeProject, explorer.refresh, explorer.focusFilter, explorer.recent, explorer.clearRecent, explorer.newFile, explorer.newFolder
+emits: explorer:rootChanged, explorer:fileOpen, explorer:changed, explorer:fsChanged
+listens: app:launch-path, explorer:openProject, explorer:closeProject, editor:activeChanged
+## history
+commands: history.undo, history.stats, history.clear, history.undoOperation, lifecycle.rows, lifecycle.stats, lifecycle.pause, lifecycle.clear, lifecycle.info
+emits: editor:reloaded
+listens: editor:changed, editor:opened, explorer:focus, explorer:blur, app:log, lsp:transition
+## hotkeys
+commands: hotkeys.list, hotkeys.set, hotkeys.reset, hotkeys.presets, hotkeys.open
+emits: 
+listens: 
+## image_viewer
+commands: image.open, image.openAsText, image.formats
+emits: 
+listens: explorer:fileOpen
+## lsp
+commands: lsp.state, lsp.status, lsp.restart, lsp.setServers, lsp.available
+emits: lsp:transition, lsp:restarted, lsp:state, editor:diagnostics, lsp:diagnostics, lsp:status
+listens: explorer:rootChanged, editor:opened, editor:changed, editor:closed
+## menubar
+commands: menubar.file.openProject, menubar.file.closeProject, menubar.file.openRecent, menubar.file.save, menubar.file.saveAll, menubar.help.about, menubar.help.logs, menubar.shell.integrate, menubar.shell.remove, menubar.shell.toggle, menubar.shell.enabled
+emits: explorer:openProject, explorer:closeProject
+listens: 
+## plugins-manager
+commands: plugins.open, plugins.installZip, plugins.activateGroup, plugins.groups
+emits: plugins:changed
+listens: 
+## read_readme
+commands: markdown.preview, markdown.render
+emits: 
+listens: 
+## snowfall
+commands: snowfall.toggle, snowfall.configure, snowfall.state
+emits: 
+listens: 
+## statusbar
+commands: 
+emits: 
+listens: lsp:state
+## syntax
+commands: 
+emits: syntax:changed
+listens: editor:closed
+## syntax-extra
+commands: syntax-extra.list
+emits: 
+listens: 
+## syntax-js
+commands: syntax-js.info
+emits: 
+listens: 
+## syntax-rust
+commands: syntax-rust.info
+emits: 
+listens: 
+## terminal
+commands: terminal.new, terminal.close, terminal.clear, terminal.restart, terminal.focus, terminal.setShell
+emits: 
+listens: 

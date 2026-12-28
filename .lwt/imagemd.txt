@@ -1,0 +1,18 @@
+﻿12: * Через `editor.api.openView()` — редактор даёт вкладку с произвольным
+17: * Через `explorer.api.addMenuItem()` — проводник не знает ни про Markdown,
+39: export async function activate(ctx) {
+43: function baseName(path) {
+54: function viewId(path) {
+64: async function openPreview(path) {
+67: const editor = await ctx.capabilities.waitFor('editor.api', { timeoutMs: 2000 });
+74: *   openView(id: string, name: string, spec: {
+112: editorApi.openView(viewId(path), `${baseName(path)} · превью`, {
+125: function buildPreview(text, path) {
+184: function cssEscape(value) {
+194: function attachMenuItem() {
+200: *   addMenuItem(spec: {
+207: menuItem = api.addMenuItem({
+210: when: (/** @type {{ isDir: boolean; name: string }} */ { isDir, name }) =>
+223: // здесь стоял `waitFor` на 1.5 с — и столько же держалась очередь запуска.
+245: ctx.commands.register(
+260: ctx.commands.register(

@@ -1,0 +1,399 @@
+﻿
+=== capability handle api ===
+class CapabilityHandleImpl<T> implements CapabilityHandle<T> {
+  private disposed = false;
+  /**
+   * Подписчики ЭТОГО handle. Раньше множество жило в записи провайдера, и
+   * `dispose()` одного handle очищал чужие `onRemoved` — два потребителя
+   * одного API мешали друг другу. Изоляция подписчиков означает и это.
+   */
+  private readonly removedListeners = new Set<() => void>();
+
+  constructor(private readonly record: ProviderRecord) {}
+
+  get pluginId(): string {
+    return this.record.pluginId;
+  }
+
+  get capabilityId(): string {
+    return this.record.capabilityId;
+  }
+
+  get version(): string {
+    return this.record.version;
+  }
+
+  get api(): T {
+    if (!this.alive) throw new Error(`Capability ${this.capabilityId} no longer available`);
+    return this.record.api as T;
+  }
+
+  get alive(): boolean {
+    return this.record.alive && !this.disposed;
+  }
+
+  onRemoved(listener: () => void): Disposable {
+    // Подписка на уже мёртвый провайдер должна сработать сразу, иначе
+    // потребитель навсегда останется ждать события, которое не придёт.
+    if (this.disposed || !this.record.alive) {
+      listener();
+      return toDisposable(() => {});
+    }
+    this.removedListeners.add(listener);
+    // В реестре держим только handle с живыми слушателями: иначе каждый
+    // `find()`/`handle()` оставлял бы в записи провайдера мусор навсегда.
+    this.record.handles.add(this);
+    return toDisposable(() => {
+      this.removedListeners.delete(listener);
+      if (this.removedListeners.size === 0) {
+        this.record.handles.delete(this);
+      }
+    });
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.removedListeners.clear();
+    this.record.handles.delete(this);
+  }
+
+  /** Вызывается реестром при исчезновении провайдера. */
+  markRemoved(): void {
+    this.record.handles.delete(this);
+    const listeners = [...this.removedListeners];
+    this.removedListeners.clear();
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch (e) {
+        console.error('[capability] removed listener failed', e);
+      }
+    }
+  }
+}
+
+export type CapabilityChange =
+  | {
+      readonly type: 'provided';
+      rea
+
+=== hotkeys applyAll ===
+pplied.clear();
+  }
+
+  /**
+   * Применить переопределения.
+   *
+   * Сначала снимаем все прежние: иначе смена сочетания оставила бы старое
+   * висеть в ядре, и клавиша срабатывала бы дважды.
+   */
+  function applyAll() {
+    clearApplied();
+    for (const [commandId, keys] of Object.entries(overrides)) {
+      if (!keys) continue;
+      if (!ctx.commands.has(commandId)) {
+        // Команда исчезла (плагин удалили) — привязка бессмысленна.
+        continue;
+      }
+      try {
+        applied.set(
+          commandId,
+          ctx.keybindings.register(keys, commandId, { description: 'переопределено' }),
+        );
+      } catch (error) {
+        ctx.log.warn(`хоткей «${keys}» для ${commandId} не применён: ${String(error)}`);
+      }
+    }
+  }
+
+  applyAll();
+
+  // --- Команды -----------------------------------------------------------
+
+  ctx.subscriptions.add(
+    ctx.commands.register('hotkeys.list', () => {
+      // Собираем снимок: список ядра меняется, а UI должен показать целое.
+      const bindings = ctx.keybindings.list();
+      return bindings.map((binding) => ({
+        keys: binding.keys,
+        command: binding.command,
+        owner: binding.owner,
+        description: binding.description ?? '',
+        overridden: Object.prototype.hasOwnProperty.call(overrides, binding.command),
+        preset: overrides[binding.command] ?? null,
+      }));
+    }, 'Хоткеи: список'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('hotkeys.set', async (input) => {
+     
+
+=== plugins-manager Ctrl+Shift+P ===
+ и совпадает с подписью в меню «Вид → Плагины…».
+   */
+  ctx.subscriptions.add(
+    ctx.keybindings.register('Ctrl+Shift+P', 'plugins.open', {
+      description: 'Менеджер плагинов',
+    }),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('plugins.installZip', async () => {
+      await open();
+      await installFromZip();
+      return true;
+    }, 'Установить плагин из .zip'),
+  );
+
+  /**
+   * Активировать группу по id, не открывая окно.
+   *
+   * Нужна горячим клавишам и внешним сценариям: «переключиться на набор
+   * Работа» должно быть действием, а не путешествием по вкладкам.
+   
+
+=== group cleanup ===
+function loadGroups() {
+    const saved = /** @type {any} */ (await ctx.storage.get(STORAGE_GROUPS, {})) ?? {};
+    /** @type {any[]} */
+    const raw = Array.isArray(saved.groups) ? saved.groups : [];
+
+    /** @param {any} id */
+    const isId = (id) => typeof id === 'string';
+
+    groups = raw
+      .filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string')
+      .map((g) => ({
+        id: String(g.id),
+        name: String(g.name),
+        plugins: /** @type {string[]} */ (Array.isArray(g.plugins) ? g.plugins.filter(isId) : []),
+      }));
+    activeTab = typeof saved.activeTab === 'string' ? saved.activeTab : TAB_ALL;
+  }
+
+  async function persistGroups() {
+    await ctx.storage.set(STORAGE_GROUPS, { groups, activeTab });
+  }
+
+  /**
+   * Убрать из групп плагины, которых больше нет.
+   *
+   * Иначе после удаления плагина группа хранила бы мёртвый id: активация
+   * «включила бы» несуществующий плагин и отчиталась бы успехом.
+   */
+  function pruneGroups() {
+    const alive = new Set(items.map((i) => i.id));
+    let changed = false;
+    for (const group of groups) {
+      const next = group.plugins.filter((id) => alive.has(id));
+      if (next.length !== group.plugins.length) {
+        group.plugins = next;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  // --- Модальное окно ----------------------------------------------------
+
+  /** @type {
+
+=== install backup ===
+v| v.as_str())
+                .map(str::to_string)
+                .ok_or_else(|| {
+                    AppError::new(ErrorCode::InvalidArgument, "plugin.json: нет поля id")
+                })?
+        };
+
+        paths::validate_plugin_id(&raw_id)?;
+        let (id, name, version) = validate_manifest(&root, &raw_id)?;
+
+        let target = user_dir.join(&id);
+        let replaced = target.exists();
+
+        // Атомарная замена: старая версия уходит в резерв, новая встаёт на место.
+        let backup = user_dir.join(format!(".backup-{}-{}", id, unique_suffix()));
+        if replaced {
+            std::fs::rename(&target, &backup).map_err(|e| AppError::io(&target, e))?;
+        }
+
+        // Переносим каталог плагина (он может быть вложен в архив).
+        let move_result: AppResult<()> = std::fs::rename(&root, &target)
+            .map_err(|e| AppError::io(&root, e))
+            .or_else(|rename_err| {
+                // Между разными томами rename не работает — копируем.
+                copy_dir(&root, &target)?;
+                std::fs::remove_dir_all(&root)
+                    .map_err(|e| AppError::io(&root, e))
+                    .map_err(|_| rename_err)
+            });
+
+        if let Err(e) = move_result {
+            // Возвращаем старую версию: пользователь не должен остаться без плагина.
+            if replaced {
+                let _ = std::fs::rename(&backup, &target);
+            }
+            return Err(e);
+        }
+
+        // Новая версия установлена — резерв больше не нужен.
+        if replaced {
+            let _ = std::fs::remove_dir_all(&backup);
+        }
+
+        log::info!(
+            "плагин '{id}' установлен из {} (файлов: {unpacked}, замена: 
+
+=== history session read ===
+--- история сессии -1
+
+=== history session log ===
+NOT FOUND async function loadSessionLog
+
+=== lifecycle commands ===
+register('lifecycle.rows', () => rows.toArray(), 'История событий: строки ленты'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.stats', () => {
+      const all = rows.toArray();
+      /** @type {Record<string, number>} */
+      const byType = {};
+      for (const entry of all) byType[entry.type] = (byType[entry.type] ?? 0) + 1;
+      return { rows: all.length, capacity: MAX_ROWS, byType, paused, typeFilter, pluginFilter };
+    }, 'История событий: состояние ленты'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.pause', (/** @type {unknown} */ value) => {
+      paused = value === undefined ? !paused : Boolean(value);
+      if (!paused) followTail = true;
+      if (pauseButton) {
+        pauseButton.classList.toggle('history-btn--paused', paused);
+        pauseButton.textContent = paused ? '▶' : '⏸';
+        pauseButton.setAttribute('aria-label', paused ? 'Продолжить' : 'Пауза');
+        pauseButton.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      }
+      if (!paused && feed) feed.scrollTop = feed.scrollHeight;
+      return paused;
+    }, 'История событий: пауза автоскролла'),
+  );
+  ctx.subscriptions.add(
+    ctx.commands.register('lifecycle.clear', () => {
+      rows.clear();
+      renderAll();
+      refreshFilters();
+     
+
+=== lsp setCompletionProvider ===
+    editor.setCompletionProvider(async (/** @type {any} */ context) => {
+      const items = await server.completion(path, value, line, column);
+    async completion(languageId, path, text, line, column) {
+      return normalizeCompletions(await server.completion(path, text, line, column));
+
+=== lsp editor wiring ===
+', (payload) => {
+        const args = /** @type {{ path?: string } | null} */ (payload);
+        if (args?.path) void trackDocument(args.path);
+      }),
+    );
+
+    ctx.subscriptions.add(
+      ctx.events.on('editor:changed', (payload) => {
+        const args = /** @type {{ path?: string; value?: string } | null} */ (payload);
+        if (!args?.path || typeof args.value !== 'string') return;
+
+        const doc = openTexts.get(normalizePath(args.path));
+        if (!doc) return;
+
+        // Без `didChange` сервер видит только текст на момент открытия файла:
+        // автодополнение и диагностика отстают от того, что набрал
+        // пользователь, вплоть до полной неактуальности.
+        const server = servers.get(doc.languageId);
+        if (!server?.ready) return;
+
+        doc.text = args.value;
+        server.didChange(args.path, args.value);
+      }),
+    );
+
+    ctx.subscriptions.add(
+      ctx.events.on('editor:closed', (payload) => {
+        const args = /** @type {{ path?: string } | null} */ (payload);
+        if (!args?.path) return;
+        const key = normalizePath(arg
+
+=== lsp setServers ===
+NOT FOUND register('lsp.setServers'
+
+=== keybinding mod ===
+/**
+ * Разбор сочетаний клавиш: чистые функции без зависимостей.
+ *
+ * Вынесено из `keybindings.ts` по двум причинам:
+ *
+ * 1. **Тестируемость.** Модуль без импортов проверяется в Node напрямую,
+ *    а `keybindings.ts` тянет `disposable` и в Node не резолвится (импорты
+ *    без расширений). Именно из-за отсутствия тестов баг с раскладкой жил
+ *    незамеченным.
+ * 2. **Одна ответственность.** Здесь только «что за клавиши нажали», а
+ *    реестр, приоритеты и конфликты — в сервисе.
+ *
+ * Главное правило: для букв и цифр используется `event.code`, а не
+ * `event.key`. `key` зависит от раскладки — при русской `Ctrl+S` даёт
+ * `key === 'ы'`, и привязка `ctrl+s` не срабатывала. `code` привязан к
+ * физической клавише и от раскладки не зависит.
+ */
+
+/**
+ * Нормализовать запись сочетания: `Ctrl + Shift + P` → `ctrl+shift+p`.
+ *
+ * `Cmd`/`Command`/`Win` сводятся к `meta`: на macOS это одна клавиша, и
+ * плагин не должен знать, под какой ОС он работает.
+ */
+export function normalize(keys: string): string {
+  return keys
+    .split('+')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean)
+    .map((p) => (p === 'cmd' || p === 'command' || p === 'win' ? 'meta' : p))
+    .join('+');
+}
+
+/**
+ * Клавиша события в нормализованном виде.
+ *
+ * Буквы и цифры верхнего ряда берутся из `event.code` (`KeyS` → `s`,
+ * `Digit1` → `1`): так `Ctrl+S` работает на любой раскладке. Специальные
+ * клавиши (`F5`, `Escape`, `ArrowUp`) берутся из `event.key` — у них нет
+ * `code` вида `KeyX`.
+ */
+export function keyOf(event: { readonly key: string; readonly code?: string }): string {
+  const code = event.code ?? '';
+
+  // Буква: `KeyA`…`KeyZ`. Физическая клавиша, раскладка не важна.
+  if (code.length === 4 && code.startsWith('Key')) {
+    return code.slice(3).toLowerCase();
+  }
+  // Цифра верхнего ряда: `Digit0`…`Digit9`.
+  if (code.length === 6 && code.startsWith('Digit')) {
+    return code.slice(5);
+  }
+
+  const key = event.key.toLowerCase();
+  return key === ' ' ? 'space' : key;
+}
+
+/** Полное сочетание события: модификаторы плюс клавиша, порядок фиксирован. */
+export function eventKeys(event: {
+  readonly key: string;
+  readonly code?: string;
+  readonly ctrlKey?: boolean;
+  readonly shiftKey?: boolean;
+  readonly altKey?: boolean;
+  readonly metaKey?: boolean;
+}): string {
+  const parts: string[] = [];
+  if (event.ctrlKey) parts.push('ctrl');
+  if (event.shiftKey) parts.push('s

@@ -1,0 +1,15 @@
+﻿5: //! 1. `bundled` — ресурсы Tauri (`resources/plugins/`), вшитые инсталлятором.
+6: //! 2. `exe_sibling` — папка `plugins` рядом с `.exe` (portable-сборка).
+7: //! 3. `user` — `%APPDATA%/com.aroma.ide/plugins`.
+8: //! 4. `dev` — `./plugins` вверх по дереву, только в dev-сборке.
+14: //!   порядке — при наличии плагина в `dev` и `user` `index.js` и `style.css`
+64: /// Вид источника: `bundled` | `exe_sibling` | `user` | `dev`.
+155: for sub in ["plugins", "resources/plugins"] {
+158: push("bundled", p);
+168: push("exe_sibling", p);
+178: push("user", p);
+183: for p in dev_plugin_dirs() {
+184: push("dev", p);
+191: fn dev_plugin_dirs() -> Vec<PathBuf> {
+202: for candidate in ["plugins", "resources/plugins"] {
+379: // приоритет `dev` над `user` и `bundled`.

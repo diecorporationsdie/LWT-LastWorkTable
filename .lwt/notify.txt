@@ -1,0 +1,56 @@
+﻿-toasts';
+    this.toasts.dataset.pluginId = 'core';
+    this.toasts.setAttribute('aria-live', 'polite');
+
+    overlay.append(this.modals, this.toasts);
+  }
+
+  notify(message: string, options: NotifyOptions = {}): Disposable {
+    const level = options.level ?? 'info';
+    const timeoutMs = options.timeoutMs ?? (level === 'error' ? 8000 : 3500);
+    const id = `toast-${++this.counter}`;
+
+    const el = document.createElement('div');
+    el.className = `ide-toast ide-toast-${level}`;
+    el.dataset.toastId = id;
+    el.setAttribute('role', level === 'error' ? 'alert' : 'status');
+
+    const text = document.createElement('span');
+    text.className = 'ide-toast-text';
+    text.textContent = message;
+    el.appendChild(text);
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'ide-toast-close';
+    close.textContent = '×';
+    close.title = 'Закрыть';
+    close.setAttribute('aria-label', 'Закрыть уведомление');
+    el.appendChild(close);
+
+    const entry: ToastEntry = { el, timer: null };
+    const remove = (): void => {
+      if (!this.stack.has(id)) return;
+      this.stack.delete(id);
+      if (entry.timer !== null) window.clearTimeout(entry.timer);
+      el.classList.add('leaving');
+      window.setTimeout(() => el.remove(), 180);
+    };
+
+    close.addEventListener('click', remove);
+    this.toasts.appendChild(el);
+    if (timeoutMs > 0) entry.timer = window.setTimeout(remove, timeoutMs);
+    this.stack.set(id, entry);
+
+    return toDisposable(remove);
+  }
+
+  confirm(message: string, options: ConfirmOptions = {}): Promise<
+LogService method: trace
+LogService method: constructor
+LogService method: scoped
+LogService method: record
+LogService method: history
+LogService method: stats
+LogService method: onDidLog
+LogService method: throttled

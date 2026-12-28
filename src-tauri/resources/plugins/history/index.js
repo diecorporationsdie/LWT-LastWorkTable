@@ -458,10 +458,18 @@ export async function activate(ctx) {
   let followTail = true;
   /** @type {HTMLElement | null} */
   let feed = null;
-  /** @type {HTMLElement | null} */
-  let typeChips = null;
-  /** @type {HTMLElement | null} */
-  let pluginChips = null;
+  /**
+   * Фильтры — нативные `select`, а не чипы-кнопки.
+   *
+   * Чипы в узкой колонке проводника не помещались и обрезались краем панели;
+   * «обрезано» здесь недопустимо в принципе. `select` всегда занимает ровно
+   * свою ширину, список вариантов рисует сам браузер поверх панели, поэтому
+   * ни один вариант не может быть обрезан окном плагина.
+   * @type {HTMLSelectElement | null}
+   */
+  let typeSelect = null;
+  /** @type {HTMLSelectElement | null} */
+  let pluginSelect = null;
   /** @type {HTMLElement | null} */
   let pauseButton = null;
   /** @type {HTMLElement | null} */
@@ -486,7 +494,7 @@ export async function activate(ctx) {
       };
       rows.push(entry);
       renderNewRow(entry);
-      refreshChips();
+      refreshFilters();
       updateCount();
     } catch (error) {
       ctx.log.warn('history: не удалось добавить строку ленты', error);
@@ -560,23 +568,41 @@ export async function activate(ctx) {
     if (countLabel) countLabel.textContent = `${rows.size} / ${MAX_ROWS}`;
   }
 
-  /** Пересобрать чипы фильтров (плагины появляются по мере событий). */
-  function refreshChips() {
-    if (!pluginChips) return;
+  /** Пересобрать варианты фильтра источников (плагины появляются по мере событий). */
+  function refreshFilters() {
+    if (!pluginSelect) return;
     const plugins = [...new Set(rows.toArray().map((entry) => entry.plugin))].sort();
     if (pluginFilter !== 'all' && !plugins.includes(pluginFilter)) pluginFilter = 'all';
-    /** @param {string} value @param {string} label */
-    const make = (value, label) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `history-chip${pluginFilter === value ? ' history-chip--active' : ''}`;
-      btn.dataset.plugin = value;
-      btn.textContent = label;
-      return btn;
-    };
-    const nodes = [make('all', 'все')];
-    for (const plugin of plugins) nodes.push(make(plugin, plugin));
-    pluginChips.replaceChildren(...nodes);
+    /** @type {Array<[string, string]>} */
+    const items = [['all', 'все источники']];
+    for (const plugin of plugins) items.push([plugin, plugin]);
+    rebuildOptions(pluginSelect, items);
+    pluginSelect.value = pluginFilter;
+  }
+
+  /** Подсветить select типа цветом выбранного типа (как строку ленты). */
+  function syncTypeState() {
+    if (!typeSelect) return;
+    if (typeFilter === 'all') delete typeSelect.dataset.state;
+    else typeSelect.dataset.state = typeFilter;
+  }
+
+  /**
+   * Пересобрать список `select`, сохранив текущее значение.
+   * @param {HTMLSelectElement} select
+   * @param {Array<[string, string]>} options
+   */
+  function rebuildOptions(select, options) {
+    const keep = select.value;
+    const fragment = document.createDocumentFragment();
+    for (const [value, label] of options) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      fragment.appendChild(option);
+    }
+    select.replaceChildren(fragment);
+    if (options.some(([value]) => value === keep)) select.value = keep;
   }
 
   // Событие прогресса: только завершение (success) и провал (error).
@@ -675,28 +701,50 @@ export async function activate(ctx) {
   const actions = document.createElement('div');
   actions.className = 'history-actions';
   head.appendChild(actions);
-  typeChips = document.createElement('div');
-  typeChips.className = 'history-chips history-chips--type';
+  // Фильтры — нативные `select`: их список рисует браузер поверх панели,
+  // поэтому он не может быть обрезан узкой колонкой проводника.
+  const filters = document.createElement('div');
+  filters.className = 'history-filters';
+  const typeLabel = document.createElement('label');
+  typeLabel.className = 'history-filter';
+  typeLabel.title = 'Фильтр сообщений по типу';
+  const typeCaption = document.createElement('span');
+  typeCaption.className = 'history-filter__caption';
+  typeCaption.textContent = 'тип';
+  typeSelect = document.createElement('select');
+  typeSelect.className = 'history-select history-select--type';
+  typeSelect.dataset.filter = 'type';
+  typeSelect.setAttribute('aria-label', 'Фильтр сообщений по типу');
   for (const [value, label] of [
-    ['all', 'все'],
+    ['all', 'все типы'],
     ['info', 'info'],
     ['success', 'success'],
     ['warn', 'warn'],
     ['error', 'error'],
     ['debug', 'debug'],
   ]) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = `history-chip${value === 'all' ? ' history-chip--active' : ''}`;
-    chip.dataset.type = value;
-    chip.textContent = label;
-    typeChips.appendChild(chip);
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    typeSelect.appendChild(option);
   }
-  head.appendChild(typeChips);
-  pluginChips = document.createElement('div');
-  pluginChips.className = 'history-chips history-chips--plugin';
-  refreshChips();
-  head.appendChild(pluginChips);
+  typeSelect.value = typeFilter;
+  typeLabel.append(typeCaption, typeSelect);
+  filters.appendChild(typeLabel);
+  const pluginLabel = document.createElement('label');
+  pluginLabel.className = 'history-filter';
+  pluginLabel.title = 'Фильтр сообщений по источнику';
+  const pluginCaption = document.createElement('span');
+  pluginCaption.className = 'history-filter__caption';
+  pluginCaption.textContent = 'источник';
+  pluginSelect = document.createElement('select');
+  pluginSelect.className = 'history-select history-select--plugin';
+  pluginSelect.dataset.filter = 'plugin';
+  pluginSelect.setAttribute('aria-label', 'Фильтр сообщений по источнику');
+  pluginLabel.append(pluginCaption, pluginSelect);
+  filters.appendChild(pluginLabel);
+  refreshFilters();
+  head.appendChild(filters);
   const pauseEl = document.createElement('button');
   pauseEl.type = 'button';
   pauseEl.className = 'history-btn history-btn--pause';
@@ -738,21 +786,15 @@ export async function activate(ctx) {
   });
   renderAll();
 
-  typeChips.addEventListener('click', (event) => {
-    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-type]');
-    if (!chip) return;
-    typeFilter = chip.getAttribute('data-type') ?? 'all';
-    for (const child of typeChips.children) {
-      child.classList.toggle('history-chip--active', child === chip);
-    }
+  typeSelect.addEventListener('change', () => {
+    typeFilter = typeSelect.value || 'all';
+    syncTypeState();
     renderAll();
   });
-  pluginChips.addEventListener('click', (event) => {
-    const chip = /** @type {HTMLElement} */ (event.target).closest('[data-plugin]');
-    if (!chip) return;
-    pluginFilter = chip.getAttribute('data-plugin') ?? 'all';
+  pluginSelect.addEventListener('change', () => {
+    pluginFilter = pluginSelect.value || 'all';
     renderAll();
-    refreshChips();
+    refreshFilters();
   });
   pauseButton.addEventListener('click', () => {
     paused = !paused;
@@ -766,7 +808,7 @@ export async function activate(ctx) {
   clearButton.addEventListener('click', () => {
     rows.clear();
     renderAll();
-    refreshChips();
+    refreshFilters();
   });
 
   /** Показать хвост лог-файла сессии: файл читается ТОЛЬКО по запросу. */
@@ -782,9 +824,8 @@ export async function activate(ctx) {
       const lines = String(file?.content ?? '').split('\n').slice(-300);
       if (typeFilter !== 'all') {
         typeFilter = 'all';
-        for (const child of typeChips.children) {
-          child.classList.toggle('history-chip--active', child.getAttribute('data-type') === 'all');
-        }
+        typeSelect.value = 'all';
+        syncTypeState();
       }
       if (pluginFilter !== 'all') {
         pluginFilter = 'all';
@@ -803,7 +844,7 @@ export async function activate(ctx) {
         rows.push(entry);
       }
       renderAll();
-      refreshChips();
+      refreshFilters();
     } catch (error) {
       ctx.log.warn('history: не удалось показать историю сессии', error);
       ctx.ui.notify(`История сессии недоступна: ${String(error)}`, { level: 'warn' });
@@ -841,7 +882,7 @@ export async function activate(ctx) {
     ctx.commands.register('lifecycle.clear', () => {
       rows.clear();
       renderAll();
-      refreshChips();
+      refreshFilters();
       return true;
     }, 'История событий: очистить ленту'),
   );

@@ -1,0 +1,401 @@
+﻿=== error.rs ===
+//! Ошибки IPC.
+//!
+//! Формат — одна строка `КОД: сообщение`. Почему строка, а не объект:
+//! плагины ловят ошибки как `catch (e) { String(e) }` и показывают текст
+//! пользователю. Объект превратился бы в `[object Object]`. При этом код
+//! остаётся машиночитаемым:
+//!
+//! ```js
+//! catch (e) {
+//!   if (String(e).startsWith('NOT_FOUND:')) { /* ... */ }
+//! }
+//! ```
+//!
+//! Коды стабильны — на них можно завязываться в плагинах:
+//!
+//! | Код | Смысл |
+//! |-----|-------|
+//! | `NOT_FOUND` | файла/плагина нет |
+//! | `PERMISSION_DENIED` | ОС не даёт доступ |
+//! | `ALREADY_EXISTS` | цель уже существует |
+//! | `NOT_A_DIRECTORY` / `IS_A_DIRECTORY` | не тот тип |
+//! | `NOT_UTF8` | файл не текст (используйте бинарный канал) |
+//! | `TOO_LARGE` | превышен лимит чтения |
+//! | `INVALID_PATH` | путь отвергнут проверкой (побег, ADS, абсолютный) |
+//! | `INVALID_ARGUMENT` | некорректные данные вызова |
+//! | `CROSS_DEVICE` | операция между разными томами |
+//! | `BUSY` | файл занят другим процессом |
+//! | `UNSUPPORTED` | операция не поддерживается |
+//! | `INTERNAL` | внутренняя ошибка IDE |
+//! | `UNKNOWN` | всё остальное |
+
+use serde::{Serialize, Serializer};
+use std::fmt;
+use std::io;
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorCode {
+    NotFound,
+    PermissionDenied,
+    AlreadyExists,
+    NotADirectory,
+    IsADirectory,
+    NotUtf8,
+    TooLarge,
+    InvalidPath,
+    InvalidArgument,
+    CrossDevice,
+    Busy,
+    Unsupported,
+    Internal,
+    Unknown,
+}
+
+impl ErrorCode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::NotFound => "NOT_FOUND",
+            ErrorCode::PermissionDenied => "PERMISSION_DENIED",
+            ErrorCode::AlreadyExists => "ALREADY_EXISTS",
+            ErrorCode::NotADirectory => "NOT_A_DIRECTORY",
+            ErrorCode::IsADirectory => "IS_A_DIRECTORY",
+            ErrorCode::NotUtf8 => "NOT_UTF8",
+            ErrorCode::TooLarge => "TOO_LARGE",
+            ErrorCode::InvalidPath => "INVALID_PATH",
+            ErrorCode::InvalidArgument => "INVALID_ARGUMENT",
+            ErrorCode::CrossDevice => "CROSS_DEVICE",
+            ErrorCode::Busy => "BUSY",
+            ErrorCode::Unsupported => "UNSUPPORTED",
+            ErrorCode::Internal => "INTERNAL",
+            ErrorCode::Unknown => "UNKNOWN",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AppError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+pub type AppResult<T> = Result<T, AppError>;
+
+impl AppError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Internal, message)
+    }
+
+    pub fn unsupported(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Unsupported, message)
+    }
+
+    pub fn invalid_argument(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidArgument, message)
+    }
+
+    /// Ошибка ОС с привязкой к пути.
+    pub fn io(path: &Path, err: io::Error) -> Self {
+        let mut e = AppError::from(err);
+        e.message = format!("{}: {}", path.display(), e.message);
+        e
+    }
+
+    pub fn too_large(path: &Path, size: u64, limit: u64) -> Self {
+        Self::new(
+            ErrorCode::TooLarge,
+            format!(
+                "{}: {} байт при лимите {} — используйте бинарный канал",
+                path.display(),
+                size,
+                limit
+            ),
+        )
+    }
+}
+
+impl fmt::Display for AppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code.as_str(), self.message)
+    }
+}
+
+impl std::error::Error for AppError {}
+
+impl Serialize for AppError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+#[cfg(windows)]
+fn os_code(err: &io::Error) -> ErrorCode {
+    match err.raw_os_error() {
+        // ERROR_NOT_SAME_DEVICE
+        Some(17) => ErrorCode::CrossDevice,
+        // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+        Some(32)
+
+=== pty replay limit ===
+const SCROLLBACK_BYTES: usize = 512 * 1024;
+const MAX_FINISHED_SESSIONS: usize = 16;
+proc: const MAX_FINISHED: usize = 16;
+
+=== history subscriptions tail ===
+for (const name of ['plugin:activated', 'plugin:failed', 'plugin:deactivated']) {
+    ctx.subscriptions.add(
+      ctx.events.on(name, (payload) => {
+        appendRow(pluginEventToRow(name, payload));
+      }),
+    );
+  }
+
+  // --- Панель под проводником, на высоте нижней области ---------------------
+  //
+  // История — не часть терминала: она живёт в боковой колонке под деревом
+  // проекта и занимает ровно высоту `bottom` (dock). Терминал при этом
+  // остаётся единственным владельцем нижней области.
+
+  const slot = await ctx.ui.slot('sidebar', { scroll: false, dock: 'bottom' });
+  ctx.subscriptions.add(slot);
+  slot.element.replaceChildren();
+
+  const panel = document.createElement('section');
+  panel.className = 'history-panel';
+  panel.setAttribute('aria-label', 'История событий IDE
+excludes own logs?
+  // и жизненный цикл плагинов. Кольцевой буфер ограничивает память, панель
+  // Свои служебные записи history (ошибки отрисовки и т.п.) в ленту не
+  if (source === 'plugin:history' || source.startsWith('plugin:history/')) return;
+  ctx.commands.register('lifecycle.rows', () => rows.toArray(), 'История событий: строки ленты'),
+  ctx.commands.register('lifecycle.stats', () => {
+  ctx.commands.register('lifecycle.pause', (/** @type {unknown} */ value) => {
+  ctx.commands.register('lifecycle.clear', () => {
+  ctx.commands.register('lifecycle.info', () => ({
+
+=== explorer deprecated events ===
+src-tauri/resources/plugins/history/index.js:241:    ['explorer:deleted', 'delete'],
+src-tauri/resources/plugins/history/index.js:242:    ['explorer:created', 'create'],
+src-tauri/resources/plugins/history/index.js:243:    ['explorer:renamed', 'rename'],
+tests/plugins-extra.test.mjs:225:  plugin.ctx.events.emit('explorer:deleted', { path: 'C:\\p\\del.txt' });
+tests/plugins-extra.test.mjs:238:  plugin.ctx.events.emit('explorer:deleted', { path: 'C:\\p\\dir', isDir: true });
+
+
+=== hotkeys storage/API ===
+22: * Переопределения лежат в `ctx.storage`, поэтому переживают перезапуск.
+27: const STORAGE_KEY = 'overrides';
+71: let overrides = /** @type {any} */ (await ctx.storage.get(STORAGE_KEY, {})) ?? {};
+78: await ctx.storage.set(STORAGE_KEY, overrides);
+95: for (const [commandId, keys] of Object.entries(overrides)) {
+117: ctx.commands.register('hotkeys.list', () => {
+125: overridden: Object.prototype.hasOwnProperty.call(overrides, binding.command),
+126: preset: overrides[binding.command] ?? null,
+132: ctx.commands.register('hotkeys.set', async (input) => {
+151: overrides[spec.command] = keys;
+154: delete overrides[spec.command];
+164: ctx.commands.register('hotkeys.reset', async (input) => {
+166: if (spec?.command) delete overrides[spec.command];
+167: else overrides = {};
+170: return Object.keys(overrides).length;
+175: ctx.commands.register('hotkeys.presets', () => PRESETS, 'Хоткеи: популярные сочетания'),
+221: const isOverridden = Object.prototype.hasOwnProperty.call(overrides, binding.command);
+225: value="${esc(isOverridden ? overrides[binding.command] : binding.keys)}"
+407: ctx.commands.register('hotkeys.open', async () => {
+register('hotkeys.set', async (input) => {
+      const spec = /** @type {any} */ (input);
+      if (!spec?.command || typeof spec.command !== 'string') {
+        throw new Error('нужен id команды');
+      }
+      if (!ctx.commands.has(spec.command)) {
+        throw new Error(`команда «${spec.command}» не найдена`);
+      }
+
+      const keys = typeof spec.keys === 'string' ? spec.keys.trim() : '';
+      if (keys) {
+        // Проверка до регистрации: иначе конфликт всплывёт исключением из
+        // ядра, и пользователь не поймёт, что именно занято.
+        const taken = ctx.keybindings.list().find(
+          (b) => b.command !== spec.command && b.keys.toLowerCase() === keys.toLowerCase(),
+        );
+        if (taken && !spec.force) {
+          throw new Error(`«${keys}» уже занято командой ${taken.command}`);
+        }
+        overrides[spec.command] = keys;
+      } else {
+        // Пустая строка — снять переопределение.
+        delete overrides[spec.command];
+      }
+
+      await persist();
+      applyAll();
+      return { command: spec.command, keys: keys || null };
+    }, 'Хоткеи: назначить'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('hotkeys.reset', async (inp
+register('hotkeys.reset', async (input) => {
+      const spec = /** @type {any} */ (input);
+      if (spec?.command) delete overrides[spec.command];
+      else overrides = {};
+      await persist();
+      applyAll();
+      return Object.keys(overrides).length;
+    }, 'Хоткеи: сбросить переопределения'),
+  );
+
+  ctx.subscriptions.add(
+    ctx.commands.register('hotkeys.presets', () => PRESETS, 'Хоткеи: популярные сочетания'),
+  );
+
+  // --- Модальное окно ----------------------------------------------------
+
+  /** @type {{ element: HTMLElement; dispose(): void } | null} */
+  let slot = null;
+  let backdrop = /** @type {HTMLElement | null} */ (null);
+  let body = /** @type {HTMLElement | null} */ (null);
+  let filter = /** @type {HTMLInputElement | null} */ (null);
+  let status = /** @type {HTMLElement | null} */ (null);
+
+  /** Экранирование: id и описания команд приходят из чужих плагинов
+
+=== LearnLWT root tracking ===
+
+
+    if (pages.length === 0) {
+      if (bodyEl) {
+        bodyEl.innerHTML = `<p class="lwt-wiki__empty">Страниц нет. Нажмите «Новая».</p>`;
+      }
+      return;
+    }
+
+    const target = current && pages.includes(current) ? current : (pages[0] ?? null);
+    if (target) await showPage(target);
+  }
+
+  // --- Подписки на проект -------------------------------------------------
+
+  // Проект могли открыть или закрыть, пока плагин уже работает.
+  ctx.subscriptions.add(
+    ctx.events.on('explorer:rootChanged', (payload) => {
+      const path = /** @type {{ path?: string | null } | null} */ (payload)?.path ?? null;
+      projectRoot = path;
+      pages = [];
+      current = null;
+      if (backdrop) void refreshAndShow();
+    }),
+  );
+
+  // --- Меню ---------------------------------------------------------------
+
+  /**
+   * Добавить пункт «Помощь → Учебник».
+   *
+   * Не блокирует активацию: `menubar` — обычный плагин, и ждать его внутри
+   * `activate()` значит держать очередь запуска до
+
+=== lsp defaults ===
+--- DEFAULT_SERVERS 1904
+ это не маркетплейс, а рабочая база для тех
+ * языков, которые реально используются в этом проекте (Rust и TS/JS).
+ * Добавить свой — через `ctx.storage` ключ `servers`.
+ *
+ * @type {Record<string, { command: string; args: string[]; env?: Record<string, string>; rootMarkers?: string[] }>}
+ */
+const DEFAULT_SERVERS = {
+  rust: {
+    command: 'rust-analyzer',
+    args: [],
+    rootMarkers: ['Cargo.toml'],
+  },
+  typescript: {
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    rootMarkers: ['tsconfig.json', 'package.json'],
+  },
+  typescriptreact: {
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    rootMarkers: ['tsconfig.json', 'package.json'],
+  },
+  javascript: {
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    rootMarkers: ['jsconfig.json', 'package.json'],
+  },
+  javascriptreact: {
+    command: 'typescript-language-server',
+  
+DEFAULT_SERVERS = {
+  rust: {
+    command: 'rust-analyzer',
+    args: [],
+    rootMarkers: ['Cargo.toml'],
+  },
+  typescript: {
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    rootMarkers: ['tsconfig.json', 'package.json'],
+  },
+  typescriptreact: {
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    rootMarkers: ['tsconfig.json', 'package.json'],
+  },
+  javascript: {
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    rootMarkers: ['jsconfig.json', 'package.json'],
+  },
+  javascriptreact: {
+    command: 'typescript-language-server',
+    args: ['--stdio'],
+    rootMarkers: ['jsconfig.json', 'package.json'],
+  },
+};
+
+/** Предел: больше двух серверов одновременно держать не нужно. */
+const MAX_SERVERS = 4;
+
+/** @param {PluginContext} ctx */
+export async function activate(ctx) {
+  /** @type {any} */
+  const proc = await ctx.services.get('proc');
+  if (!proc) throw new Error('proc service unavailable');
+
+  /** @type {any} */
+  const fs = await ctx.services.get('core.fs');
+
+  /** @type {Map<string, LanguageServer>} */
+  const servers = new Map();
+  /**
+   * Состояние серверов по языкам: статус, PID, ошибка, команда.
+   *
+   * `status` — единый словарь для пользователя: `starting` с момента запроса
+   * на запуск, `ready` после `initialize`, `stopped` после штатной остановки,
+   * `error` при отсутствии программы/падении/таймауте.
+   *
+   * @type {Map<string, { ready: boolean; status: 'starting'|'ready'|'stopped'|'error'; pid: number | null; error?: string; command?: string; languageId: string }>}
+   */
+  const states = new Map();
+  /** @type {string | null} */
+  let workspaceRoot = null;
+  /** @type {Record<string, { command: string; args: string[]; env?: Record<string, string>; rootMarkers?: string[] }>} */
+  let con
+
+=== logLevel usage ===
+src/core/plugin/api.ts:197:  readonly logLevel: LogLevel;
+src/core/plugin/context.ts:381:  readonly logLevel: LogLevel = 'debug';
+
+
+=== target release exe ===
+bundle, last-work-table.exe
+debug exe names: 

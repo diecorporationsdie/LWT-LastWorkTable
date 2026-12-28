@@ -1,0 +1,144 @@
+﻿mod support in keybinding-keys: false
+export function eventKeys(event: {
+  readonly key: string;
+  readonly code?: string;
+  readonly ctrlKey?: boolean;
+  readonly shiftKey?: boolean;
+  readonly altKey?: boolean;
+  readonly metaKey?: boolean;
+}): string {
+  const parts: string[] = [];
+  if (event.ctrlKey) parts.push('ctrl');
+  if (event.shiftKey) parts.push('shift');
+  if (event.altKey) parts.push('alt');
+  if (event.metaKey) parts.push('meta');
+  parts.push(keyOf(event));
+  return parts.join('+');
+}
+
+
+EditorApi has openView: false
+EditorApi has isViewOpen: false
+export interface MenuItemSpec {
+  readonly label: string;
+  readonly command?: string;
+  readonly keys?: string;
+  readonly checked?: boolean;
+  /**
+   * Команда, возвращающая `true`/`false` — состояние для галочки.
+   *
+   * Читается при каждом открытии меню. Нужна для переключателей вроде
+   * «Автосохранение»: без неё галочка показывала бы состояние на момент
+   * регистрации меню, то есть всегда исходное.
+   */
+  readonly state?: string;
+  readonly enabled?: boolean;
+  readonly submenu?: readonly MenuItemSpec[];
+  readonly separator?: boolean;
+}
+
+export interface MenuSpec {
+  readonly label: string;
+  readonly items: readonly MenuItemSpec[];
+}
+
+export interface MenuApi {
+  readonly version: string;
+  addMenu(spec: MenuSpec, owner?: string): Disposable;
+  addItem(label: string, item: MenuItemSpec, owner?: string): boolean;
+  removeOwner(owner: string): void;
+  open(label: string): boo
+
+MenuItemSpec JSDoc in menubar (data/dynamicSubmenu): true
+
+append menu item uses data: true
+formatKeys platform isMac: true
+
+slot signature: slot(pluginId: string, region: Region, options: SlotOptions = {}): Promise<SlotHandle> {
+    const container = this.options.layout.region(region);
+    return Promise.resolve(this.mountSlot(pluginId, region, container, options));
+  }
+
+  notify(_pluginId: string, message: string, options: NotifyOptions = {}): Disposable {
+    return this.feedback.notify(message, options);
+  }
+
+  confirm(_pluginId: string, message: string, options?: ConfirmOptions): Promise<boolean> {
+    return this.feedback.confi
+slot classes: true true
+Mount options: mountSlot(pluginId, region, container, options));
+  }
+
+  notify(_pluginId: string, message: string, options: NotifyOptions = {}): Disposable {
+    return this.feedback.notify(message, options);
+  }
+
+  confirm(_pluginId: string, message: string, options?: ConfirmOptions): Promise<boolean> {
+    return this.feedback.confirm(message, options);
+  }
+
+  prompt(_pluginId: string, message: string, options?: PromptOptions): Promise<string | null> {
+    return this.feedback.prompt(message, options);
+  }
+
+  mountSlot(
+    pluginId: string,
+    region: Region,
+    container: HTMLElement,
+    options: SlotOptions = {},
+  ): SlotHandle {
+    const position = options.position ?? 'relative';
+    const tier = options.tier ?? (region === 'overlay' ? 'overlay' : 'normal');
+    const scroll = options.scroll ?? true;
+    const grow = options.grow ?? false;
+    // Прижатие к низу колонки имеет смысл только для регионов-колонок;
+    // в statusbar/overlay слоты горизонтальные, и dock там ничего не значит.
+    const dock = region === 'sidebar' || region === 'bottom' || region === 'main' ? options.dock : undefined;
+    const zIndex = this.zpool.next(tier);
+    const id = `${pluginId}:${region}:${++this.counter}`;
+
+    const element = document.createElement('div');
+    element.className = `ide-slot plugin-${pluginId}`;
+    element.dataset.pluginId = pluginId;
+    element.dataset.region = region;
+    element.dataset.slotId = id;
+    element.dataset.position = position;
+    element.dataset.tier = tier;
+    // По умолчанию слот не растягивается: панели в sidebar должны идти друг
+    // за другом, а не делить высоту поровну.
+    element.dataset.grow = grow ? 'true' : 'false';
+    if (dock) element.dat
+
+io.ts:
+import type { PluginStatusResult } from './status';
+
+export type OutputListener = (value: unknown) => void;
+
+export type InputHandler = (
+  value: unknown,
+) => PluginStatusResult | void | Promise<PluginStatusResult | void>;
+
+export interface IORegistryApi {
+  declareOutput(pluginId: string, outputId: string): { dispose(): void };
+  publish(pluginId: string, outputId: string, value: unknown): PluginStatusResult;
+  subscribe(pluginId: string, outputId: string, listener: OutputListener): { dispose(): void };
+  inject(pluginId: string, inputId: string, value: unknown): Promise<PluginStatusResult>;
+  hasOutput(pluginId: string, outputId: string): boolean;
+  hasInput(pluginId: string, inputId: string): boolean;
+  dropPlugin(pluginId: string): void;
+}
+
+PluginKeybindingsApi {
+  register(keys: string, command: string, options?: KeybindingOptions): Disposable;
+  isTaken(keys: string): boolean;
+  list(): { readonly keys: string; readonly command: string; readonly owner: string; readonly description?: string }[];
+}
+
+export interface PluginContext {
+  readonly manifest: Readonly<PluginManifest>;
+  readonly commands: PluginCommandsApi;
+  readonly event
+
+Default keybindings explorer focus?
+false
+editor capsule commands:  'editor.save', 'editor.close', 'editor.undo', 'editor.redo', 'editor.tabs', 'editor.active', 'editor.diagnostics', 'editor.save', 'editor.close', 'editor.undo', 'editor.redo', 'editor.redo', 'editor.api'

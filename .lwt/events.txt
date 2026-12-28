@@ -1,0 +1,82 @@
+﻿=== events (emit in ts/js) ===
+editor:activeChanged <- editor/lib/workspace.js
+editor:changed <- editor/lib/workspace.js
+editor:closed <- editor/lib/workspace.js
+editor:diagnostics <- lsp/index.js
+editor:opened <- editor/lib/workspace.js
+editor:reloaded <- editor/lib/workspace.js, history/index.js
+editor:saved <- editor/lib/workspace.js
+environment:changed <- environments/index.js
+explorer:changed <- explorer/index.js
+explorer:closeProject <- menubar/index.js
+explorer:fileOpen <- explorer/index.js
+explorer:fsChanged <- explorer/index.js
+explorer:openProject <- menubar/index.js
+explorer:rootChanged <- explorer/index.js
+lsp:diagnostics <- lsp/index.js
+lsp:restarted <- lsp/index.js
+lsp:state <- lsp/index.js
+lsp:status <- lsp/index.js
+lsp:transition <- lsp/index.js
+plugin:activated <- src/core/plugin/host.ts
+plugin:deactivated <- src/core/plugin/host.ts
+plugin:dependencyLost <- src/core/plugin/host.ts
+plugin:failed <- src/core/plugin/host.ts
+plugins:changed <- plugins-manager/index.js
+syntax:changed <- syntax/index.js
+wiki:changed <- LearnLWT/index.js
+=== events (on in ts/js) ===
+app:launch-path <- explorer/index.js
+app:log <- history/index.js
+editor:activeChanged <- explorer/index.js
+editor:changed <- history/index.js, lsp/index.js
+editor:closed <- lsp/index.js, syntax/index.js
+editor:diagnostics <- editor/index.js
+editor:opened <- history/index.js, lsp/index.js
+explorer:blur <- history/index.js
+explorer:closeProject <- explorer/index.js
+explorer:fileOpen <- editor/index.js, image_viewer/index.js
+explorer:focus <- history/index.js
+explorer:openProject <- explorer/index.js
+explorer:rootChanged <- editor/index.js, LearnLWT/index.js, lsp/index.js
+lsp:state <- statusbar/index.js
+lsp:transition <- history/index.js
+plugins:changed <- src/main.ts
+syntax:changed <- editor/lib/workspace.js
+=== services registered in main.ts/core ===
+core.fs
+pty
+proc
+serial
+fs.tools
+plugins.install
+shell
+plugins.registry
+vendor.xterm
+core.env
+core.log
+core.ping
+core.info
+core.logs
+core.commands
+core.keybindings
+core.openLogDir
+=== core commands ===
+core.ping
+core.info
+core.logs
+core.commands
+core.keybindings
+core.openLogDir
+=== editor openView? ===
+openView mentions: 2
+рывает вкладки, следит за «грязностью», сохраняет по Ctrl+S
+ *   и автосохранением;
+ * - подсвечивает через `syntax.api`, а не знает ни одного языка сам;
+ * - автодополнение: по словам документа всегда, через LSP — когда он есть;
+ * - показывает диагностики (LSP) подчёркиванием;
+ * - отдаёт наружу `editor.api`: другие плагины открывают файлы, ставят курсор
+ *   и публикуют диагностику, не зная, как устроен редактор.
+ */
+
+/** @typedef {import('../../../../src/core/plugin').PluginContext} PluginCo
