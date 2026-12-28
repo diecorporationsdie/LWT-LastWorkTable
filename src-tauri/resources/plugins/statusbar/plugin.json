@@ -1,0 +1,8 @@
+{
+  "id": "statusbar",
+  "name": "Status Bar",
+  "version": "1.0.0",
+  "description": "Неоновый кибер-панк статусбар: активные операции из ProgressService с лоадером-нянкетом, ошибки с тултипом, индикатор LSP",
+  "entry": "index.js",
+  "style": "style.css"
+}

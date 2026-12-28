@@ -16,6 +16,7 @@
 
 import { GraphModuleLoader } from '../../src/core/plugin/module-loader';
 import type { PluginManifest } from '../../src/core/plugin/source';
+import { ProgressService } from '../../src/core/services/progress';
 // Стили приложения: часть проверок — про раскладку (слоты не должны делить
 // высоту поровну). Импорт, а не `<link>`: Vite обрабатывает только то, что
 // импортировано из модуля или лежит внутри `root`.
@@ -46,6 +47,18 @@ interface TestContext {
   };
   /** Шина событий: нужна для сквозных проверок «проводник → редактор». */
   readonly events: ReturnType<typeof makeEvents>;
+  readonly progress: ProgressService;
+  /** Шина прогресса для теста: `begin('test')` и т.п. */
+  readonly progressApi: {
+    begin(label: string): Promise<{
+      id: number;
+      update(p?: number | null): void;
+      done(): void;
+      fail(e: unknown): void;
+      dispose(): void;
+    }>;
+    list(): Promise<unknown[]>;
+  };
 }
 
 const checks: Check[] = [];
@@ -141,7 +154,12 @@ async function loadPlugin(
   services: Record<string, unknown>,
   events?: ReturnType<typeof makeEvents>,
   capabilities?: ReturnType<typeof makeCapabilities>,
-  options?: { storage?: TestContext['storage'] },
+  options?: {
+    storage?: TestContext['storage'];
+    progress?: ProgressService;
+    /** Тема: настоящие CSS-переменные на `<html>`, как `DomTheme` ядра. */
+    theme?: { dark: boolean; token(name: string): string; setToken(name: string, value: string): void };
+  },
 ): Promise<TestContext> {
   // `publicDir` копирует содержимое `resources/plugins` в корень сборки,
   // поэтому путь — просто `/имя-плагина`, как и в приложении.
@@ -192,6 +210,18 @@ async function loadPlugin(
   // Хранилище можно передать снаружи: проверке групп нужно подготовить
   // состояние до активации плагина.
   const storage = options?.storage ?? makeStorage();
+  const progress = options?.progress ?? new ProgressService();
+  // `UiTheme`: настоящие CSS-переменные документа. Плагин statusbar задаёт
+  // свои токены через setToken, и тест видит их в getComputedStyle.
+  const theme = options?.theme ?? {
+    dark: true,
+    token(name: string) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    },
+    setToken(name: string, value: string) {
+      document.documentElement.style.setProperty(name, value);
+    },
+  };
 
   const ctx = {
     manifest,
@@ -241,12 +271,39 @@ async function loadPlugin(
       async prompt() {
         return null;
       },
+      // `UiFeedback` — тот же слой, что notify/confirm/prompt (контракт ядра).
+      feedback: {
+        notify() {
+          return { dispose() {} };
+        },
+        async confirm() {
+          return true;
+        },
+        async prompt() {
+          return null;
+        },
+      },
+      theme,
       get slots() {
         return slots;
       },
     },
     services: { get: async (name: string) => services[name] },
     storage,
+    progress: {
+      begin(label: string) {
+        return Promise.resolve(progress.begin(`plugin:${manifest.id}`, label));
+      },
+      list() {
+        return Promise.resolve(progress.list());
+      },
+      onDidChange(listener: (event: unknown) => void) {
+        return progress.onDidChange(listener);
+      },
+      dismiss(id: number) {
+        return progress.dismiss(id);
+      },
+    },
     // IO-шина: плагины публикуют выходы (`editor:opened`) и подписываются
     // на входы. Без `publish` активация редактора падала.
     io: {
@@ -283,7 +340,7 @@ async function loadPlugin(
   };
 
   await (module as { activate?: (c: unknown) => Promise<void> }).activate?.(ctx);
-  return ctx as unknown as TestContext;
+  return Object.assign(ctx, { progress, progressApi: ctx.progress }) as unknown as TestContext;
 }
 
 /**
@@ -1020,6 +1077,58 @@ async function run(): Promise<void> {
     record('окружения: панель отрисована', false, String(error));
   }
 
+  // --- Statusbar: кибер-панк + лоадер-нянкет из ProgressService --------------
+
+  try {
+    const progress = new ProgressService();
+    const ctx = await loadPlugin('statusbar', {}, makeEvents(), undefined, { progress });
+    const slotEl = ctx.ui.slots[0]?.element;
+    record('статусбар: плагин владеет слотом statusbar', ctx.ui.slots[0]?.element.dataset.region === 'statusbar');
+    record('статусбар: бренд отрисован', Boolean(slotEl?.querySelector('.statusbar-cyber__brand')));
+    record('статусбар: токены темы заданы', document.documentElement.style.getPropertyValue('--ide-statusbar-accent') !== '');
+
+    const handle = await ctx.progressApi.begin('test');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const op = slotEl?.querySelector<HTMLElement>('.statusbar-op');
+    record('статусбар: progress.begin показал операцию', Boolean(op));
+    record('статусбар: подпись операции видна', (op?.textContent ?? '').includes('test'));
+    record('статусбар: лоадер-нянкет в DOM', Boolean(op?.querySelector('svg.statusbar-neko')));
+    record('статусбар: у лоадера есть анимация', Boolean(op?.querySelector('.statusbar-neko')) && getComputedStyle(op?.querySelector('.statusbar-neko') as Element).animationName !== 'none');
+
+    handle.update(0.5);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    record('статусбар: процент прогресса показан', (slotEl?.querySelector('.statusbar-op__percent')?.textContent ?? '') === '50%');
+
+    handle.done();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    record('статусбар: после done операция исчезла', slotEl?.querySelector('.statusbar-op') === null);
+
+    // Ошибка: красный акцент + тултип с текстом + снятие по dismiss.
+    const failed = await ctx.progressApi.begin('Сломанная операция');
+    failed.fail(new Error('диск недоступен'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const errorEl = slotEl?.querySelector<HTMLElement>('.statusbar-op[data-state="failed"]');
+    record('статусбар: ошибка красная (data-state=failed)', Boolean(errorEl));
+    record('статусбар: тултип с текстом ошибки', Boolean(errorEl?.title.includes('диск недоступен')), errorEl?.title ?? 'нет');
+    const errorColor = errorEl ? getComputedStyle(errorEl).color : '';
+    record('статусбар: красный акцент применён', errorColor !== '' && errorColor !== 'rgb(216, 248, 255)', errorColor);
+    await ctx.progressApi.dismiss(failed.id);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    record('статусбар: ошибка снята по dismiss', slotEl?.querySelector('.statusbar-op') === null);
+
+    // LSP-индикатор из события lsp:state.
+    ctx.events.emit('lsp:state', { rust: { ready: true, pid: 4242 } });
+    const lspEl = slotEl?.querySelector<HTMLElement>('.statusbar-lsp');
+    record('статусбар: индикатор LSP стал ready', lspEl?.dataset.status === 'ready', lspEl?.dataset.status ?? 'нет');
+    record('статусбар: PID в тултипе LSP', Boolean(lspEl?.title.includes('4242')), lspEl?.title ?? '');
+    ctx.events.emit('lsp:state', { rust: { ready: false, error: 'не найдена программа' } });
+    record('статусбар: ошибка LSP отражается статусом error', lspEl?.dataset.status === 'error', lspEl?.dataset.status ?? '');
+
+    progress.dispose();
+  } catch (error) {
+    record('статусбар: плагин активирован', false, String(error));
+  }
+
   // --- Иконки проводника -------------------------------------------------
 
   try {
@@ -1277,4 +1386,3 @@ void run().catch((error: unknown) => {
   document.title = `FAIL ${checks.filter((c) => c.ok).length}/${checks.length}`;
   console.error('[plugins-check]', error);
 });
-

@@ -2,10 +2,12 @@ import type { Disposable } from '../disposable';
 import type { AppDirs, AppInfo, EnvironmentService } from '../env';
 import type { KeybindingOptions } from '../keybindings';
 import type { LogLevel, Logger } from '../log';
+import type { ProgressEvent, ProgressHandle, ProgressInfo } from '../services/progress';
 import type { PluginManifest, Region, SlotOptions, ZTier } from '../types';
 import type { CapabilityDescriptor, CapabilityHandle, CapabilityMutator } from './capability';
 import type { InputHandler, OutputListener } from './io';
 import type { PluginStatusResult } from './status';
+import type { UiFeedback, UiTheme } from '../ui/types';
 
 export interface SlotHandle extends Disposable {
   readonly id: string;
@@ -48,6 +50,17 @@ export interface PluginEventsApi {
 
 export interface PluginUiApi {
   slot(region: Region, options?: SlotOptions): Promise<SlotHandle>;
+  /**
+   * Единый слой обратной связи (`UiFeedback` из `src/core/ui/types.ts`):
+   * уведомления, подтверждения, ввод. Те же методы, что `notify/confirm/prompt`
+   * ниже (они остаются для совместимости), но по общему контракту.
+   */
+  readonly feedback: UiFeedback;
+  /**
+   * Тема: цвета берутся отсюда, а не хардкодятся. Плагин, владеющий регионом
+   * (например `statusbar`), задаёт свои токены через `setToken`.
+   */
+  readonly theme: UiTheme;
   /** Уведомление в правом нижнем углу. Возвращает Disposable для закрытия. */
   notify(
     message: string,
@@ -70,6 +83,20 @@ export interface PluginUiApi {
       validate?: (value: string) => string | null;
     },
   ): Promise<string | null>;
+}
+
+/**
+ * Прогресс долгих операций. Все методы — async-only: `begin` возвращает
+ * Promise с handle. Handle — `Disposable`-подобный: `dispose()` = `done()`.
+ */
+export interface PluginProgressApi {
+  begin(label: string): Promise<ProgressHandle>;
+  /** Снимок всех операций: активные + недавние ошибки (для диагностики). */
+  list(): Promise<ProgressInfo[]>;
+  /** Подписка на события прогресса; `Disposable` — чтобы положить в `ctx.subscriptions`. */
+  onDidChange(listener: (event: ProgressEvent) => void): Promise<Disposable>;
+  /** Снять красную запись об ошибке после показа. */
+  dismiss(id: number): Promise<void>;
 }
 
 export interface PluginServicesApi {
@@ -160,6 +187,12 @@ export interface PluginContext {
   readonly env: PluginEnvironment;
   /** Горячие клавиши: единая точка вместо своих `keydown`-слушателей. */
   readonly keybindings: PluginKeybindingsApi;
+  /**
+   * Шина прогресса долгих операций: установка плагина, перезапуск LSP,
+   * обновление дерева, поиск по проекту. Statusbar подписывается на неё и
+   * рисует лоадер, history — пишет строки в ленту.
+   */
+  readonly progress: PluginProgressApi;
   /** Текущий уровень логирования (можно поднять из настроек). */
   readonly logLevel: LogLevel;
 }

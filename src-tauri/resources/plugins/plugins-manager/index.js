@@ -337,6 +337,30 @@ export async function activate(ctx) {
   // --- Действия ----------------------------------------------------------
 
   /**
+   * Долгая операция в шине прогресса: statusbar показывает лоадер-нянкета,
+   * history пишет строку. Ошибка остаётся красной в statusbar до снятия и
+   * дублируется тостом — общий канал обратной связи.
+   *
+   * @template T
+   * @param {string} label
+   * @param {() => Promise<T>} task
+   * @param {(error: unknown) => void | Promise<void>} onError
+   */
+  async function withProgress(label, task, onError) {
+    const handle = await ctx.progress.begin(label);
+    try {
+      const result = await task();
+      handle.done();
+      return result;
+    } catch (error) {
+      handle.fail(error);
+      await onError(error);
+      ctx.ui.notify(`${label}: ${String(error)}`, { level: 'error' });
+      return undefined;
+    }
+  }
+
+  /**
    * Установка из архива.
    *
    * Путь вводится текстом: `ctx.ui.prompt` уже есть, а зависимость на
@@ -350,7 +374,7 @@ export async function activate(ctx) {
     if (!path) return;
 
     setStatus('Устанавливаю…');
-    try {
+    await withProgress(`Установка плагина: ${path.split(/[\\/]/).pop() ?? path}`, async () => {
       const result = await inst.installFromZip(path);
       await reg.rescan();
       await refresh();
@@ -361,9 +385,9 @@ export async function activate(ctx) {
       );
       // Хост перечитает каталоги и активирует новый плагин.
       ctx.events.emit('plugins:changed', { ids: [result.id] });
-    } catch (error) {
+    }, (error) => {
       setStatus(`Не установлен: ${String(error)}`, 'error');
-    }
+    });
   }
 
   /** @param {string} id @param {boolean} enabled */
@@ -371,7 +395,7 @@ export async function activate(ctx) {
     const item = items.find((x) => x.id === id);
     setStatus(`${enabled ? 'Включаю' : 'Отключаю'} «${item?.name ?? id}»…`);
 
-    try {
+    await withProgress(`${enabled ? 'Включение' : 'Отключение'} плагина: ${item?.name ?? id}`, async () => {
       await inst.setEnabled(id, enabled);
       // `plugins:changed` заставит хост выгрузить или поднять плагин.
       ctx.events.emit('plugins:changed', { ids: [id] });
@@ -381,11 +405,11 @@ export async function activate(ctx) {
       await new Promise((resolve) => setTimeout(resolve, 300));
       await refresh();
       setStatus(`«${item?.name ?? id}» ${enabled ? 'включён' : 'отключён'}.`, 'ok');
-    } catch (error) {
+    }, (error) => {
       setStatus(`Не удалось: ${String(error)}`, 'error');
       // Возвращаем переключатель в прежнее положение.
       render();
-    }
+    });
   }
 
   /** @param {string} id */
@@ -398,15 +422,15 @@ export async function activate(ctx) {
     if (!ok) return;
 
     setStatus('Удаляю…');
-    try {
+    await withProgress(`Удаление плагина: ${item?.name ?? id}`, async () => {
       await inst.uninstall(id);
       await reg.rescan();
       await refresh();
       setStatus(`«${item?.name ?? id}» удалён.`, 'ok');
       ctx.events.emit('plugins:changed', { ids: [id] });
-    } catch (error) {
+    }, (error) => {
       setStatus(`Не удалён: ${String(error)}`, 'error');
-    }
+    });
   }
 
   // --- Группы ------------------------------------------------------------
@@ -531,7 +555,7 @@ export async function activate(ctx) {
       `Активирую «${group.name}»: включить ${toEnable.length}, отключить ${toDisable.length}…`,
     );
 
-    try {
+    await withProgress(`Активация группы: ${group.name}`, async () => {
       // Сначала гасим лишнее: два набора одновременно — это конфликт
       // горячих клавиш и дубли слотов, а не промежуточное состояние.
       for (const id of toDisable) await inst.setEnabled(id, false);
@@ -550,10 +574,10 @@ export async function activate(ctx) {
           (selfOutside ? ' Менеджер плагинов оставлен включённым.' : ''),
         'ok',
       );
-    } catch (error) {
+    }, async (error) => {
       setStatus(`Не удалось активировать группу: ${String(error)}`, 'error');
       await refresh();
-    }
+    });
   }
 
   // --- Открытие и закрытие ----------------------------------------------

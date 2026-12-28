@@ -21,6 +21,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ProgressService } from '../src/core/services/progress.ts';
 
 /**
  * @typedef {{ dispose(): void }} Disposable
@@ -770,6 +771,15 @@ class FakeUiHost {
   #counter = 0;
   #slots = [];
   notifications = [];
+  /** Токены темы: `theme.setToken` пишет сюда, `theme.token` читает. */
+  tokens = new Map();
+  theme = {
+    dark: true,
+    token: (name) => this.tokens.get(name) ?? '',
+    setToken: (name, value) => {
+      this.tokens.set(name, value);
+    },
+  };
 
   slot(region, options = {}) {
     const id = `test:${region}:${++this.#counter}`;
@@ -883,6 +893,7 @@ class FakeLogger {
  * @param {FakeIo} [options.io]
  * @param {FakeEvents} [options.events]
  * @param {FakeCommands} [options.commands]
+ * @param {ProgressService} [options.progress]
  */
 export function createTestContext(options = {}) {
   const pluginId = options.pluginId ?? 'test-plugin';
@@ -896,12 +907,31 @@ export function createTestContext(options = {}) {
   const capabilities = options.capabilities ?? new FakeCapabilities();
   const log = new FakeLogger(`plugin:${pluginId}`);
   const storage = options.storage ?? new FakeStorage();
+  const progressService = options.progress ?? new ProgressService();
+  // `UiFeedback` в тестовом хосте — тот же слой, что notify/confirm/prompt.
+  const feedback = {
+    notify: (message, opts) => ui.notify(message, opts),
+    confirm: (message, opts) => ui.confirm(message, opts),
+    prompt: (message, opts) => ui.prompt(message, opts),
+  };
+  ui.feedback = feedback;
 
   const context = {
     manifest: Object.freeze({ id: pluginId, name: pluginId, version: '1.0.0', ...options.manifest }),
     commands,
     events,
-    ui,
+    ui: Object.assign(ui, { feedback, theme: ui.theme }),
+    progress: {
+      begin: (label) => {
+        const handle = progressService.begin(`plugin:${pluginId}`, label);
+        subscriptions.add(handle);
+        return Promise.resolve(handle);
+      },
+      list: () => Promise.resolve(progressService.list()),
+      onDidChange: (listener) =>
+        Promise.resolve(subscriptions.add(progressService.onDidChange(listener))),
+      dismiss: (id) => progressService.dismiss(id),
+    },
     services: {
       get: (name) => Promise.resolve(options.services?.[name]),
     },
@@ -961,6 +991,7 @@ export function createTestContext(options = {}) {
     capabilities,
     log,
     storage,
+    progressService,
   };
 }
 
@@ -1068,6 +1099,7 @@ export async function loadPlugin(pluginDir, options = {}) {
     events: options.events,
     commands: options.commands,
     storage: options.storage,
+    progress: options.progress,
   });
 
   // Стили плагина: `UiHost` вставляет их в `<head>` при активации. Харнесс
@@ -1125,10 +1157,20 @@ export async function loadPlugins(dirs, options = {}) {
   const io = options.io ?? new FakeIo();
   const events = options.events ?? new FakeEvents();
   const commands = options.commands ?? new FakeCommands();
+  const sharedProgress = options.progress ?? new ProgressService();
 
   const loaded = [];
   for (const dir of dirs) {
-    const plugin = await loadPlugin(dir, { ...options, capabilities, io, events, commands });
+    const plugin = await loadPlugin(dir, {
+      ...options,
+      capabilities,
+      io,
+      events,
+      commands,
+      // Одна шина прогресса на набор плагинов — как одно ядро в IDE: statusbar
+      // и history видят операции, начатые explorer/lsp/plugins-manager.
+      progress: options.progress ?? sharedProgress,
+    });
     await plugin.activate();
     loaded.push(plugin);
   }
@@ -1139,6 +1181,7 @@ export async function loadPlugins(dirs, options = {}) {
     io,
     events,
     commands,
+    progress: sharedProgress,
     byId: (id) => loaded.find((p) => p.manifest.id === id),
     async deactivate() {
       for (const plugin of [...loaded].reverse()) await plugin.deactivate();

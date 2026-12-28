@@ -5,6 +5,7 @@ import type { EnvironmentService } from '../env';
 import type { EventBus } from '../event-bus';
 import type { KeybindingOptions, KeybindingService } from '../keybindings';
 import type { LogLevel, Logger, LogService } from '../log';
+import type { ProgressEvent, ProgressHandle, ProgressInfo, ProgressService } from '../services/progress';
 import type { Storage, StorageNamespace } from '../storage';
 import type { ServiceRegistry } from '../services';
 import type { PluginManifest, Region, SlotOptions } from '../types';
@@ -16,6 +17,7 @@ import type {
   PluginEventsApi,
   PluginIoApi,
   PluginKeybindingsApi,
+  PluginProgressApi,
   PluginServicesApi,
   PluginStorageApi,
   PluginSubscriptions,
@@ -29,6 +31,7 @@ import type { IORegistry } from './io-registry';
 import { PluginStatus } from './status';
 import type { PluginStatusResult } from './status';
 import type { UiHost } from './ui-host';
+import type { UiFeedback, UiTheme } from '../ui/types';
 
 export interface PluginContextDeps {
   readonly commands: CommandRegistry;
@@ -41,6 +44,7 @@ export interface PluginContextDeps {
   readonly log: LogService;
   readonly env: EnvironmentService;
   readonly keybindings: KeybindingService;
+  readonly progress: ProgressService;
 }
 
 class SubscriptionsImpl implements PluginSubscriptions {
@@ -158,10 +162,23 @@ class StorageApiImpl implements PluginStorageApi {
 }
 
 class UiApiImpl implements PluginUiApi {
+  readonly feedback: UiFeedback;
+  readonly theme: UiTheme;
+
   constructor(
     private readonly host: UiHost,
     private readonly pluginId: string,
-  ) {}
+  ) {
+    this.theme = host.theme;
+    // `ui.feedback` — тот же слой, что `ui.notify/confirm/prompt`: одна
+    // реализация, два способа обратиться (исторический `ctx.ui` и
+    // контракт `UiFeedback` из `src/core/ui/types.ts`).
+    this.feedback = {
+      notify: (message, options) => this.notify(message, options),
+      confirm: (message, options) => this.confirm(message, options),
+      prompt: (message, options) => this.prompt(message, options),
+    };
+  }
 
   slot(region: Region, options: SlotOptions = {}): Promise<SlotHandle> {
     return this.host.slot(this.pluginId, region, options);
@@ -192,6 +209,38 @@ class UiApiImpl implements PluginUiApi {
     },
   ): Promise<string | null> {
     return this.host.prompt(this.pluginId, message, options);
+  }
+}
+
+class ProgressApiImpl implements PluginProgressApi {
+  constructor(
+    private readonly service: ProgressService,
+    private readonly pluginId: string,
+    private readonly store: DisposableStore,
+  ) {}
+
+  /**
+   * Начать операцию. Handle сразу кладётся в подписки плагина как страховка:
+   * если плагин выгрузят посреди работы, операция закроется и не останется
+   * висеть в statusbar. Явный `done()`/`fail()` идемпотентны, поэтому
+   * повторный dispose при выгрузке безопасен.
+   */
+  begin(label: string): Promise<ProgressHandle> {
+    const handle = this.service.begin(`plugin:${this.pluginId}`, label);
+    this.store.add(handle);
+    return Promise.resolve(handle);
+  }
+
+  list(): Promise<ProgressInfo[]> {
+    return Promise.resolve(this.service.list());
+  }
+
+  onDidChange(listener: (event: ProgressEvent) => void): Promise<Disposable> {
+    return Promise.resolve(this.store.add(this.service.onDidChange(listener)));
+  }
+
+  dismiss(id: number): Promise<void> {
+    return this.service.dismiss(id);
   }
 }
 
@@ -328,6 +377,7 @@ export class PluginContextImpl implements PluginContext {
   readonly log: Logger;
   readonly env: PluginEnvironment;
   readonly keybindings: PluginKeybindingsApi;
+  readonly progress: PluginProgressApi;
   readonly logLevel: LogLevel = 'debug';
 
   private readonly store = new DisposableStore();
@@ -350,6 +400,7 @@ export class PluginContextImpl implements PluginContext {
       dirs: () => deps.env.dirs(),
     };
     this.keybindings = new KeybindingsApiImpl(deps.keybindings, manifest.id);
+    this.progress = new ProgressApiImpl(deps.progress, manifest.id, this.store);
   }
 
   dispose(): void {

@@ -198,14 +198,20 @@ export class PluginHost extends DisposableBase {
 
   /** Перезагрузка без постановки в очередь. Только для внутренних вызовов. */
   private async reloadNow(id: string): Promise<void> {
+    // Прогресс виден в statusbar: перезагрузка плагина — долгая операция
+    // (выгрузка, чтение файлов, повторная активация). Handle кладётся в
+    // переменную, а не в ctx.subscriptions: операция принадлежит ядру.
+    const progress = this.deps.contextDeps.progress.begin('core', `Перезагрузка плагина: ${id}`);
     const wasActive = this.active.has(id);
-    if (wasActive) {
-      await this.doDeactivate(id);
-      this.registry.unregister(id);
-    }
     try {
+      if (wasActive) {
+        await this.doDeactivate(id);
+        this.registry.unregister(id);
+      }
       await this.activate(id);
+      progress.done();
     } catch (e) {
+      progress.fail(e);
       this.failures.set(id, describe(e));
       this.deps.contextDeps.events.emit('plugin:failed', { id, error: describe(e) });
       throw e;

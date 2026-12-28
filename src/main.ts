@@ -12,6 +12,7 @@ import {
   TauriPtyService,
   TauriSerialService,
 } from './core/services';
+import { ProgressService, withSearchProgress } from './core/services/progress';
 import { CoreEnvironment, isTauri } from './core/env';
 import { KeybindingService } from './core/keybindings';
 import { LogService } from './core/log';
@@ -38,6 +39,7 @@ export interface CoreServices {
   readonly log: LogService;
   readonly env: CoreEnvironment;
   readonly keybindings: KeybindingService;
+  readonly progress: ProgressService;
   dispose(): void;
 }
 
@@ -56,6 +58,7 @@ export function createCore(env: CoreEnvironment): CoreServices {
   const storage = new Storage(isTauri() ? new TauriStorageBackend() : new MemoryStorageBackend());
   const services = new ServiceRegistry();
   const keybindings = new KeybindingService(commands, env.platform.isMac);
+  const progress = new ProgressService();
 
   // Имена сервисов — публичный контракт плагинов. `core.fs` и `pty` уже
   // использовались, остальные добавлены для новых возможностей.
@@ -63,7 +66,13 @@ export function createCore(env: CoreEnvironment): CoreServices {
   services.register('pty', new TauriPtyService());
   services.register('proc', new TauriProcService());
   services.register('serial', new TauriSerialService());
-  services.register('fs.tools', new TauriFsToolsService());
+  // Поиск по проекту — долгая операция: оборачиваем сервис, чтобы она была
+  // видна в шине прогресса (statusbar, history). Ядро не знает про фичи —
+  // только про факт «долгий поиск».
+  services.register(
+    'fs.tools',
+    withSearchProgress(new TauriFsToolsService(), progress, 200),
+  );
   services.register('plugins.install', new TauriPluginInstallService());
   services.register('shell', new TauriShellService());
   // Реестр знает про активные плагины: `list()` вызывается лениво, поэтому
@@ -84,7 +93,9 @@ export function createCore(env: CoreEnvironment): CoreServices {
     log,
     env,
     keybindings,
+    progress,
     dispose() {
+      progress.dispose();
       keybindings.dispose();
       services.dispose();
       events.dispose();
@@ -194,6 +205,7 @@ async function bootstrap(root: HTMLElement): Promise<void> {
       log: core.log,
       env: core.env,
       keybindings: core.keybindings,
+      progress: core.progress,
     },
   });
 
