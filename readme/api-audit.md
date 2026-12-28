@@ -601,6 +601,7 @@ shutdown/exit`. Без `didOpen` сервер не знает о файле и �
 | Типы плагинов | `npm run plugins:check` | 0 ошибок (19 плагинов, `checkJs` + `strict`) |
 | Тесты плагинов и ядра | `npm run test:plugins` | 354 теста, все проходят |
 | Тесты бэкенда | `cargo test` | 89 тестов, все проходят |
+| Clippy | `cargo clippy --all-targets` | без предупреждений |
 | Сборка фронта | `vite build` | успешно |
 | Браузерные проверки | `npm run test:browser` | 150 проверок (9 загрузчик + 122 плагины + 19 редактор) |
 
@@ -739,8 +740,8 @@ esbuild-бандл): изоляция sync/async подписчиков `EventBu
 - **Полноценный LSP** — без definition/references/rename/codeAction/formatting.
 - **Юнит-тесты ядра** теперь есть (18, см. 10.2), но это инварианты, а не
   покрытие всех веток `core/*.ts`.
-- **Clippy** в этой сессии не перепроверялся после правок Rust; `cargo test` — 89
-  зелёных.
+- **Clippy** после правок Rust прогнан (`cargo clippy --all-targets`) — без
+  предупреждений; `cargo test` — 89 зелёных.
 - **GitHub Pages** настройки репозитория недоступны (API вернул 404, `has_pages:
   false`): страница не публиковалась из этого окружения. Если публикация уже
   настроена на `/readme/README.md`, она подхватит обновлённые readme-файлы без
