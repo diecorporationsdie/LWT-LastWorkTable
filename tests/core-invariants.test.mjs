@@ -221,6 +221,26 @@ test('invariants: KeybindingService — старый dispose не снимает
   assert.equal(keys.list().length, 0);
 });
 
+test('invariants: KeybindingService — снятие сильной привязки возвращает перекрытую', async () => {
+  const { KeybindingService, CommandRegistry } = await core();
+  const commands = new CommandRegistry();
+  commands.register('demo.editor', () => {});
+  commands.register('demo.history', () => {});
+  const keys = new KeybindingService(commands, false);
+
+  const base = keys.register('Ctrl+Z', 'demo.editor', 'editor', { priority: 10 });
+  const top = keys.register('Ctrl+Z', 'demo.history', 'history', { priority: 20 });
+  assert.equal(keys.list().length, 1, 'одно сочетание — одна действующая привязка');
+  assert.equal(keys.list()[0].command, 'demo.history', 'сильная привязка сверху');
+
+  top.dispose();
+  assert.equal(keys.list().length, 1, 'перекрытая привязка вернулась');
+  assert.equal(keys.list()[0].command, 'demo.editor');
+
+  base.dispose();
+  assert.equal(keys.list().length, 0, 'после снятия обеих — пусто');
+});
+
 test('invariants: ServiceRegistry — старый dispose не удаляет новый сервис', async () => {
   const { ServiceRegistry } = await core();
   const services = new ServiceRegistry();

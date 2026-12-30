@@ -40,7 +40,7 @@ function fakeFs(files = new Map()) {
       if (!files.has(path)) throw new Error(`NOT_FOUND: ${path}`);
       return { content: files.get(path), size: files.get(path).length, mtime: 1, encoding: 'utf-8', eol: '\n' };
     },
-    async writeText(path, content) {
+    async writeFile(path, content) {
       files.set(path, content);
       this.writes.push([path, content]);
       return { isFile: true, isDir: false, size: content.length, mtime: 1 };
@@ -55,8 +55,11 @@ function fakeFs(files = new Map()) {
       files.set(to, content);
       this.renames.push([from, to]);
     },
-    async stat() {
-      return { isFile: true, isDir: false, size: 1, mtime: 1 };
+    async stat(path) {
+      if (files.has(path)) return { isFile: true, isDir: false, size: 1, mtime: 1 };
+      const prefix = `${path}\\`;
+      if ([...files.keys()].some((f) => f.startsWith(prefix))) return { isFile: false, isDir: true, size: 0, mtime: 1 };
+      return null;
     },
   };
 }
@@ -222,7 +225,7 @@ test('history: удаление файла запоминается и отме�
   await new Promise((r) => setTimeout(r, 50));
 
   fs.files.delete('C:\\p\\del.txt');
-  plugin.ctx.events.emit('explorer:deleted', { path: 'C:\\p\\del.txt' });
+  plugin.ctx.events.emit('explorer:changed', { path: 'C:\\p\\del.txt', kind: 'removed' });
 
   const ok = await plugin.ctx.commands.execute('history.undoOperation');
   assert.equal(ok, true, 'удаление отменено');
@@ -235,9 +238,45 @@ test('history: папки не попадают в историю', async () => 
   const fs = fakeFs(new Map());
   const plugin = await load('history', { 'core.fs': fs });
 
-  plugin.ctx.events.emit('explorer:deleted', { path: 'C:\\p\\dir', isDir: true });
+  plugin.ctx.events.emit('explorer:changed', { path: 'C:\\p\\dir', kind: 'removed', isDir: true });
   const stats = await plugin.ctx.commands.execute('history.stats');
   assert.equal(stats.operations, 0, 'каталог не историзуется');
+
+  await plugin.deactivate();
+});
+
+test('history: создание файла отменяется удалением', async () => {
+  const fs = fakeFs(new Map());
+  const plugin = await load('history', { 'core.fs': fs });
+
+  fs.files.set('C:\\p\\new.txt', '');
+  plugin.ctx.events.emit('explorer:changed', { path: 'C:\\p\\new.txt', kind: 'created' });
+  await new Promise((r) => setTimeout(r, 30));
+
+  const ok = await plugin.ctx.commands.execute('history.undoOperation');
+  assert.equal(ok, true, 'создание отменено');
+  assert.equal(fs.files.has('C:\\p\\new.txt'), false, 'созданный файл удалён');
+
+  await plugin.deactivate();
+});
+
+test('history: переименование отменяется возвратом прежнего пути', async () => {
+  const fs = fakeFs(new Map([['C:\\p\\old.txt', 'текст']]));
+  const plugin = await load('history', { 'core.fs': fs });
+
+  fs.files.delete('C:\\p\\old.txt');
+  fs.files.set('C:\\p\\new.txt', 'текст');
+  plugin.ctx.events.emit('explorer:changed', {
+    path: 'C:\\p\\new.txt',
+    kind: 'renamed',
+    from: 'C:\\p\\old.txt',
+  });
+  await new Promise((r) => setTimeout(r, 30));
+
+  const ok = await plugin.ctx.commands.execute('history.undoOperation');
+  assert.equal(ok, true, 'переименование отменено');
+  assert.equal(fs.files.has('C:\\p\\new.txt'), false, 'нового пути больше нет');
+  assert.equal(fs.files.get('C:\\p\\old.txt'), 'текст', 'файл вернулся на место');
 
   await plugin.deactivate();
 });

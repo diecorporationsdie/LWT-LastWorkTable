@@ -17,8 +17,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { build } from 'esbuild';
 
-import { bundledPluginsDir, loadPlugin } from './harness.mjs';
+import { FakeCommands, bundledPluginsDir, loadPlugin, loadPlugins } from './harness.mjs';
 import { eventKeys, keyOf, normalize } from '../src/core/keybinding-keys.ts';
 
 const plugins = bundledPluginsDir();
@@ -187,4 +188,77 @@ test('editor: подсветка подключается, когда syntax п�
   assert.equal(infos.length, 1, 'подсветка подключилась после появления syntax.api');
 
   await plugin.deactivate();
+});
+
+// ---------------------------------------------------------------------------
+// Плагины + настоящее ядро привязок
+// ---------------------------------------------------------------------------
+
+let corePromise = null;
+async function core() {
+  if (!corePromise) {
+    corePromise = (async () => {
+      const entry = "export { KeybindingService } from './src/core/keybindings.ts';";
+      const result = await build({
+        stdin: { contents: entry, resolveDir: process.cwd(), loader: 'ts', sourcefile: 'kb-test-entry.ts' },
+        bundle: true,
+        format: 'esm',
+        platform: 'node',
+        target: 'node20',
+        write: false,
+        logLevel: 'silent',
+      });
+      const code = result.outputFiles[0].text;
+      return import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+    })();
+  }
+  return corePromise;
+}
+
+test('клавиши: фокус в проводнике временно перекрывает Ctrl+Z редактора', async () => {
+  const { KeybindingService } = await core();
+  const commands = new FakeCommands();
+  const keybindings = new KeybindingService(commands, false);
+  const bundle = await loadPlugins([join(plugins, 'editor'), join(plugins, 'history')], {
+    commands,
+    keybindings,
+    services: { 'core.fs': fakeFs() },
+  });
+  try {
+    const active = () => keybindings.list().find((b) => b.keys === 'ctrl+z')?.command;
+    assert.equal(active(), 'editor.undo', 'в редакторе Ctrl+Z — нативная отмена');
+
+    bundle.events.emit('explorer:focus', {});
+    assert.equal(active(), 'history.undoOperation', 'в проводнике Ctrl+Z — файловая операция');
+
+    bundle.events.emit('explorer:blur', {});
+    assert.equal(active(), 'editor.undo', 'после ухода фокуса вернулась отмена редактора');
+  } finally {
+    await bundle.deactivate();
+  }
+  assert.equal(keybindings.list().some((b) => b.keys === 'ctrl+z'), false, 'после выгрузки привязки сняты');
+});
+
+test('клавиши: hotkeys переназначает занятое сочетание и возвращает исходное при сбросе', async () => {
+  const { KeybindingService } = await core();
+  const commands = new FakeCommands();
+  const keybindings = new KeybindingService(commands, false);
+  const bundle = await loadPlugins([join(plugins, 'editor'), join(plugins, 'hotkeys')], {
+    commands,
+    keybindings,
+    services: { 'core.fs': fakeFs() },
+  });
+  try {
+    commands.register('test.custom', () => true, 'тест');
+    const active = () => keybindings.list().find((b) => b.keys === 'ctrl+s')?.command;
+    assert.equal(active(), 'editor.save', 'по умолчанию Ctrl+S сохраняет файл');
+
+    await commands.execute('hotkeys.set', { command: 'test.custom', keys: 'Ctrl+S', force: true });
+    assert.equal(active(), 'test.custom', 'переопределение встало поверх редактора');
+
+    await commands.execute('hotkeys.reset', { command: 'test.custom' });
+    assert.equal(active(), 'editor.save', 'сброс вернул исходное сочетание');
+  } finally {
+    await bundle.deactivate();
+  }
 });

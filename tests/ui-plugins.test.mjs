@@ -439,6 +439,50 @@ test('explorer: открытие файла уходит событием editor
   }
 });
 
+test('explorer: фокус в дереве сообщается событиями explorer:focus/blur', async () => {
+  const fs = fakeFs({ 'C:\\p\\a.ts': 'x' });
+  const bundle = await loadPlugins([explorerDir], {
+    services: { 'core.fs': fs, 'fs.tools': { watch: async () => ({ dispose() {} }) } },
+  });
+  try {
+    const explorer = bundle.byId('explorer');
+    await explorer.commands.call('explorer.openProject', { path: 'C:\\p' });
+
+    const tree = explorer.ui.slots
+      .map((slot) => slot.element.querySelector('.explorer-tree'))
+      .find(Boolean);
+    assert.ok(tree, 'дерево отрисовано');
+
+    tree.dispatchEvent({ type: 'focusin' });
+    assert.ok(
+      explorer.events.log.some((e) => e.event === 'explorer:focus'),
+      'фокус в дереве — explorer:focus',
+    );
+
+    tree.dispatchEvent({ type: 'focusout', relatedTarget: null });
+    assert.ok(
+      explorer.events.log.some((e) => e.event === 'explorer:blur'),
+      'уход фокуса — explorer:blur',
+    );
+
+    // Поле ввода имени внутри дерева — не «фокус в проводнике»: там Ctrl+Z
+    // отменяет набор текста, а не файловую операцию.
+    const input = explorer.ui.slots
+      .map((slot) => slot.element.querySelector('input'))
+      .find(Boolean);
+    assert.ok(input, 'поле ввода есть');
+    const before = explorer.events.log.filter((e) => e.event === 'explorer:blur').length;
+    tree.dispatchEvent({ type: 'focusin', target: input });
+    assert.equal(
+      explorer.events.log.filter((e) => e.event === 'explorer:blur').length,
+      before + 1,
+      'фокус в поле ввода отпускает Ctrl+Z',
+    );
+  } finally {
+    await bundle.deactivate();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Menu Bar
 // ---------------------------------------------------------------------------

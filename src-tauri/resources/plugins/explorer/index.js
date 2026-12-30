@@ -935,7 +935,11 @@ class ExplorerTree {
     this.setExpanded(parent, true);
     await this.refreshAll();
     if (kind === 'file') this.openFile(target);
-    this.#ctx.events.emit('explorer:changed', { path: target, kind: 'created' });
+    this.#ctx.events.emit('explorer:changed', {
+      path: target,
+      kind: 'created',
+      isDir: kind === 'dir',
+    });
   }
 
   /**
@@ -1040,14 +1044,21 @@ class ExplorerTree {
     if (!name || name.trim() === oldName) return;
 
     const target = joinPath(parentOf(path), name.trim());
+    let isDir = false;
     try {
+      isDir = (await this.#fs.stat(path))?.isDir === true;
       await this.#fs.rename(path, target, false);
     } catch (e) {
       this.#ctx.ui.notify(`Не удалось переименовать: ${String(e)}`, { level: 'error' });
       return;
     }
 
-    this.#ctx.events.emit('explorer:changed', { path: target, kind: 'renamed', from: path });
+    this.#ctx.events.emit('explorer:changed', {
+      path: target,
+      kind: 'renamed',
+      from: path,
+      isDir,
+    });
     await this.refreshAll();
   }
 
@@ -1060,14 +1071,16 @@ class ExplorerTree {
     );
     if (!ok) return;
 
+    let isDir = false;
     try {
+      isDir = (await this.#fs.stat(path))?.isDir === true;
       await this.#fs.remove(path, true);
     } catch (e) {
       this.#ctx.ui.notify(`Не удалось удалить: ${String(e)}`, { level: 'error' });
       return;
     }
 
-    this.#ctx.events.emit('explorer:changed', { path, kind: 'removed' });
+    this.#ctx.events.emit('explorer:changed', { path, kind: 'removed', isDir });
     await this.refreshAll();
   }
 
@@ -1562,6 +1575,32 @@ export async function activate(ctx) {
     // доходить до навигации по дереву.
     if (tree.handleClipboardKey(e)) return;
     tree.handleKey(e);
+  });
+
+  // Фокус в дереве нужен другим плагинам: `history` по нему меняет смысл
+  // `Ctrl+Z` (отмена файловой операции вместо отмены правки в редакторе).
+  //
+  // Поле ввода имени внутри дерева — не «фокус в проводнике»: там `Ctrl+Z`
+  // должен отменять набор текста, а не файловую операцию.
+  /** @param {EventTarget | null} target */
+  const isTextEditing = (target) => {
+    const el = /** @type {HTMLElement | null} */ (target);
+    if (!el) return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true;
+  };
+  container.addEventListener('focusin', (event) => {
+    if (isTextEditing(event.target)) {
+      ctx.events.emit('explorer:blur', {});
+      return;
+    }
+    ctx.events.emit('explorer:focus', {});
+  });
+  container.addEventListener('focusout', (event) => {
+    const next = /** @type {Node | null} */ (event.relatedTarget);
+    // Переход между строками дерева — тот же фокус в проводнике; переход в
+    // поле ввода, наоборот, освобождает `Ctrl+Z`.
+    if (next && container.contains(next) && !isTextEditing(next)) return;
+    ctx.events.emit('explorer:blur', {});
   });
 
   // ПКМ по пустому месту — меню уровня проекта.

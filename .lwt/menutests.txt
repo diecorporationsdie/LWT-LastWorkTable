@@ -1,9 +1,0 @@
-﻿tests/ui-plugins.test.mjs:18: const menubarDir = join(plugins, 'menubar');
-tests/ui-plugins.test.mjs:367: // ограничиваться, иначе меню «Недавние» превратится в свалку.
-tests/ui-plugins.test.mjs:446: test('menubar: публикует menu.api и регистрирует меню', async () => {
-tests/ui-plugins.test.mjs:448: const bundle = await loadPlugins([syntaxDir, editorDir, menubarDir], {
-tests/ui-plugins.test.mjs:464: test('menubar: пункты не выбрасываются, даже если команды ещё нет', async () => {
-tests/ui-plugins.test.mjs:465: // Суть бага: пункты фильтровались при регистрации, и `menubar`, стартуя
-tests/ui-plugins.test.mjs:471: const bundle = await loadPlugins([menubarDir], {
-tests/ui-plugins.test.mjs:490: test('menubar: menu.api позволяет добавить своё меню и снять его', async () => {
-tests/ui-plugins.test.mjs:491: const bundle = await loadPlugins([menubarDir], { services: { 'core.fs': fakeFs() } });

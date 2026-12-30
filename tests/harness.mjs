@@ -246,6 +246,17 @@ class StubElement {
     return this.querySelectorAll(selector)[0] ?? null;
   }
 
+  /** Настоящий DOM умеет `contains`: проверяем им «фокус всё ещё в дереве». */
+  contains(node) {
+    if (!node) return false;
+    if (node === this) return true;
+    for (const child of this.children) {
+      if (child === node) return true;
+      if (typeof child.contains === 'function' && child.contains(node)) return true;
+    }
+    return false;
+  }
+
   querySelectorAll(selector) {
     const out = [];
     const walk = (node) => {
@@ -900,6 +911,7 @@ class FakeLogger {
  * @param {FakeEvents} [options.events]
  * @param {FakeCommands} [options.commands]
  * @param {ProgressService} [options.progress]
+ * @param {import('../src/core/keybindings.ts').KeybindingService} [options.keybindings]
  */
 export function createTestContext(options = {}) {
   const pluginId = options.pluginId ?? 'test-plugin';
@@ -979,11 +991,21 @@ export function createTestContext(options = {}) {
       },
       dirs: () => Promise.resolve({ temp: '' }),
     },
-    keybindings: {
-      register: () => toDisposable(() => {}),
-      isTaken: () => false,
-      list: () => [],
-    },
+    keybindings: options.keybindings
+      ? {
+          // Как в ядре (`KeybindingsApiImpl`): API плагина не принимает
+          // `owner` — его подставляет хост. Без этой обёртки объект опций
+          // уходил бы в параметр `owner`, и приоритет молча терялся.
+          register: (keys, command, kbOptions) =>
+            options.keybindings.register(keys, command, pluginId, kbOptions),
+          isTaken: (keys) => options.keybindings.isTaken(keys),
+          list: () => options.keybindings.list(),
+        }
+      : {
+          register: () => toDisposable(() => {}),
+          isTaken: () => false,
+          list: () => [],
+        },
     logLevel: 'debug',
   };
 
@@ -1106,6 +1128,7 @@ export async function loadPlugin(pluginDir, options = {}) {
     commands: options.commands,
     storage: options.storage,
     progress: options.progress,
+    keybindings: options.keybindings,
   });
 
   // Стили плагина: `UiHost` вставляет их в `<head>` при активации. Харнесс

@@ -520,7 +520,7 @@ async function mountEditorWithFile(): Promise<{
       const content = files.get(path) ?? '';
       return { content, size: content.length, mtime: 1, encoding: 'utf-8', eol: '\n' };
     },
-    async writeText(path: string, content: string) {
+    async writeFile(path: string, content: string) {
       files.set(path, content);
       return { isFile: true, isDir: false, size: content.length, mtime: 1 };
     },

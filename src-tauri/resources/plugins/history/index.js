@@ -185,14 +185,15 @@ export async function activate(ctx) {
    *
    * @param {string} path
    * @param {Snapshot['kind']} kind
+   * @param {string} [from] прежний путь при переименовании
    */
-  async function capture(path, kind = 'edit') {
+  async function capture(path, kind = 'edit', from) {
     const fs = /** @type {any} */ (await ctx.services.get('core.fs'));
     if (!fs?.readText) return;
 
     try {
       const file = await fs.readText(path);
-      await push(path, file?.content ?? '', kind);
+      await push(path, file?.content ?? '', kind, from);
     } catch {
       // Файла нет — это удаление.
       await push(path, null, 'delete');
@@ -236,25 +237,21 @@ export async function activate(ctx) {
     }),
   );
 
-  // Проводник сообщает об операциях — они тоже отменяемы.
-  for (const [event, kind] of [
-    ['explorer:deleted', 'delete'],
-    ['explorer:created', 'create'],
-    ['explorer:renamed', 'rename'],
-  ]) {
-    ctx.subscriptions.add(
-      ctx.events.on(event, (payload) => {
-        const args = /** @type {{ path?: string; from?: string; isDir?: boolean } | null} */ (payload);
-        if (!args?.path) return;
-        // Каталоги не историзуем: отмена удаления папки — это отдельная
-        // операция с деревом, а не с содержимым одного файла.
-        if (args.isDir) return;
-        undoStack.push({ path: args.path, kind });
-        if (kind === 'delete') void push(args.path, null, 'delete');
-        else void capture(args.path, kind === 'rename' ? 'rename' : 'create');
-      }),
-    );
-  }
+  // Проводник сообщает об операциях одним событием с `kind` — они тоже
+  // отменяемы. Каталоги не историзуем: отмена удаления папки — это отдельная
+  // операция с деревом, а не с содержимым одного файла.
+  /** @type {Record<string, Snapshot['kind']>} */
+  const OPERATION_KINDS = { created: 'create', renamed: 'rename', removed: 'delete' };
+  ctx.subscriptions.add(
+    ctx.events.on('explorer:changed', (payload) => {
+      const args = /** @type {{ path?: string; kind?: string; from?: string; isDir?: boolean } | null} */ (payload);
+      if (!args?.path || args.isDir) return;
+      const kind = OPERATION_KINDS[args.kind ?? ''];
+      if (!kind) return;
+      if (kind === 'delete') void push(args.path, null, 'delete');
+      else void capture(args.path, kind, args.from);
+    }),
+  );
 
   // `Ctrl+Z` уже занят `editor.undo` (нативная отмена по символам). Перекрывать
   // его нельзя: в редакторе посимвольная отмена точнее, и пользователь ждёт
@@ -262,15 +259,16 @@ export async function activate(ctx) {
   // в проводнике** — там своего `Ctrl+Z` нет, и отменять нечего, кроме
   // файловых операций.
   //
-  // Приоритет 1: выше `editor.undo`, но привязка снимается, как только фокус
-  // уходит из дерева.
+  // Приоритет выше `editor.undo` (10): ядро хранит привязки к одному
+  // сочетанию стопкой, поэтому по уходе фокуса из дерева редакторская отмена
+  // снова становится действующей.
   /** @type {{ dispose(): void } | null} */
   let undoBinding = null;
 
   function syncUndoBinding() {
     if (explorerFocused && !undoBinding) {
       undoBinding = ctx.keybindings.register('Ctrl+Z', 'history.undoOperation', {
-        priority: 1,
+        priority: 20,
         description: 'Отменить операцию в проводнике',
       });
       return;
@@ -280,6 +278,9 @@ export async function activate(ctx) {
       undoBinding = null;
     }
   }
+
+  // Привязку надо снять и при выгрузке плагина, пока фокус ещё в дереве.
+  ctx.subscriptions.add({ dispose: () => undoBinding?.dispose() });
 
   // Фокус в дереве: `Ctrl+Z` отменяет файловые операции.
   ctx.subscriptions.add(
@@ -320,7 +321,7 @@ export async function activate(ctx) {
         // Предыдущее состояние — файла не было.
         await fs.remove(path, true);
       } else {
-        await fs.writeText(path, previous.text);
+        await fs.writeFile(path, previous.text);
       }
 
       ctx.events.emit('editor:reloaded', { path });
@@ -359,9 +360,9 @@ export async function activate(ctx) {
       if (last.kind === 'delete') {
         // Вернуть удалённый файл: содержимое было в предыдущем снимке.
         const previous = list.at(-2);
-        if (!previous?.text) continue;
+        if (!previous || previous.text === null) continue;
         try {
-          await fs.writeText(entry.path, previous.text);
+          await fs.writeFile(entry.path, previous.text);
           list.pop();
           ctx.ui.notify(`Восстановлен: ${entry.path.split(/[\\/]/).pop()}`, {
             level: 'success',
@@ -376,7 +377,22 @@ export async function activate(ctx) {
       if (last.kind === 'rename' && last.from) {
         try {
           await fs.rename(entry.path, last.from, false);
+          list.pop();
           ctx.ui.notify('Переименование отменено', { level: 'info', timeoutMs: 1500 });
+          return true;
+        } catch {
+          continue;
+        }
+      }
+
+      if (last.kind === 'create') {
+        try {
+          await fs.remove(entry.path, true);
+          list.pop();
+          ctx.ui.notify(`Создание отменено: ${entry.path.split(/[\\/]/).pop()}`, {
+            level: 'info',
+            timeoutMs: 1500,
+          });
           return true;
         } catch {
           continue;

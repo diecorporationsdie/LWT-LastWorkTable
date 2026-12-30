@@ -87,8 +87,8 @@ if (syntax) ctx.log.info(`языков: ${syntax.api.list().length}`);
 
 | Что | Команда | Сколько |
 |---|---|---|
-| Плагины, ядро, инварианты, документация | `npm run test:plugins` | 358 тестов |
-| Настоящий Chromium: загрузчик, плагины, редактор | `npm run test:browser` | 157 проверок |
+| Плагины, ядро, инварианты, документация | `npm run test:plugins` | 364 теста |
+| Настоящий Chromium: загрузчик, плагины, редактор | `npm run test:browser` | 162 проверки |
 | Бэкенд Rust | `npm run test:backend` | 89 тестов |
 | Всё сразу перед коммитом | `npm run check` | lint + типы + тесты Node |
 
